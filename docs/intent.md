@@ -33,7 +33,7 @@ Keep other content off this address, because a permission for a board applies to
 
 Test a real Chromebook, one that a school manages, a Windows computer and a small laptop. Compare the voltages with a known source.
 Test digital lines on a board: the levels, the highest rate with and without analog inputs, and the timing next to an analog input.
-Write one page for administrators about the Chrome policy `SerialAllowUsbDevicesForUrls`. It must allow `https://live.daqifi.com` to use USB vendor 1240 and product 63380.
+Write one page for administrators about the browser policy `SerialAskForUrls`. It must have `https://live.daqifi.com` in it, so that the browser can show its prompt.
 
 Keep the decoder in step with Daqifi.Core. The page has its own decoder in TypeScript, because the one from Core adds about 5 MB.
 

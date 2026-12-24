@@ -4,11 +4,11 @@ pattern: state-view
 swimlane: Experimenter → Board
 status: ready-to-implement
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:a46a207546967f397455f7ab4685e52016efc8776b2b488545a86d4cf5c6d7b1
-ratifiedSections: (preamble)=fff91598c303e5d8; Invariants=ee27b92cf6191d44; Open Questions=d701b1512340136c; Scenarios=e9556f1ee50fe50e
+ratifiedOn: 2026-12-24
+ratifiedHash: sha256:45dcfc1c89ae04295465030673057e21ffc24526b127faa5dca7dbde46f99a91
+ratifiedSections: (preamble)=fff91598c303e5d8; Invariants=ee27b92cf6191d44; Open Questions=d701b1512340136c; Scenarios=d2cd426106519e15
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+reviewedOn: 2026-12-24
 version: 1
 ---
 
@@ -28,7 +28,7 @@ Answer one question: how fast can I sample these inputs?
 | Given | When | Then |
 | --- | --- | --- |
 | The board reports 4,921 Hz for 16 inputs | The person opens the list | Offer common rates below the limit, and the limit itself. |
-| Four inputs are chosen. The board reports 5,713 Hz with monitoring and 8,979 Hz without | The person chooses 6,000 Hz | Say that monitoring pauses above 5,713 Hz. |
+| Four inputs are chosen. The board reports 5,713 Hz with monitoring and 8,979 Hz without | The person chooses 8,979 Hz | Say that monitoring pauses above 5,713 Hz. |
 | `DIO0` and 1,000 Hz are chosen | The person looks at the rate | Say that a pulse shorter than 1 ms can be missed. |
 | The board reports no limit | The page asks for it | Offer no rate. Explain that the board did not answer. |
 
