@@ -459,16 +459,18 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
   });
 
   it('INV-023: firmware 3.7, whose time stamps are not exact, loses no samples to that', async () => {
-    const { session, board } = await connect({ firmware: '3.7.3', stampJitterTicks: 420 });
-    await session.choose({ analog: 0xf, digital: 0 });
-    session.requestedHz = 1000;
-    await session.start();
-    await sleep(1000);
-    await session.stop();
-    const { samples, missing, damaged, measuredHz } = session.recording!;
-    assert.deepEqual([samples, missing, damaged], [board.takenSamples, 0, 0]);
-    assert.ok(Math.abs(measuredHz! - 1000) < 0.1, String(measuredHz));
-    await session.release();
+    for (const [analog, hz] of [[0xf, 1000], [0b10000, 15_000]]) { // AI4 alone is the fastest input
+      const { session, board } = await connect({ firmware: '3.7.3', stampJitterTicks: 420 });
+      await session.choose({ analog, digital: 0 });
+      session.requestedHz = hz;
+      await session.start();
+      await sleep(1000);
+      await session.stop();
+      const { samples, missing, damaged, measuredHz } = session.recording!;
+      assert.deepEqual([samples, missing, damaged], [board.takenSamples, 0, 0], `${hz} Hz`);
+      assert.ok(Math.abs(measuredHz! / hz - 1) < 0.001, String(measuredHz));
+      await session.release();
+    }
   });
 
   it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
