@@ -1,0 +1,38 @@
+---
+schemaVersion: 1
+pattern: state-view
+swimlane: Experimenter → Recording
+status: draft
+version: 1
+---
+
+# Show live signals
+
+Answer one question: what does the signal look like now, and what did it look like a moment ago?
+
+## Invariants
+
+- INV-028 — Convert readings to volts with the range and calibration that the board reports.
+- INV-029 — Show every peak in the window, at every zoom.
+- INV-030 — Show missing samples as a gap in the line.
+- INV-031 — Draw at 60 frames per second with 16 inputs on the slowest supported computer.
+
+## Scenarios
+
+| Given | When | Then |
+| --- | --- | --- |
+| One sample in ten seconds is a spike | The person looks at the 60 second window | Show the spike. |
+| A recording runs | The person drags the strip back | Hold that moment on the screen and keep recording. Offer a way back to live. |
+| A person uses only the keyboard | They move the reading line | Show the time and the value of each input. |
+| The screen is 1366 x 768 | All 16 inputs are shown | Show every strip and its value without scrolling. |
+| 100 samples are missing | The person looks at that time | Show a gap. |
+
+## Drawing contract
+
+Summarize samples into minimum and maximum pairs, so that a frame does not read every sample. Never use an average, because it hides a peak.
+Offer windows from 1 to 60 seconds, a fixed 0 to 5 V scale and a scale that fits the signal.
+
+## Open Questions
+
+- [ ] Which computer is the slowest that we support? The proof of concept reached 60 frames per second with a processor slowed down four times. Test a real Chromebook to set this limit.
+- [ ] How accurate are the volts? No known voltage has been connected yet. Measure at least three voltages per input before we state an accuracy.

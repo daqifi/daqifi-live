@@ -1,0 +1,53 @@
+---
+schemaVersion: 1
+pattern: state-change
+swimlane: Experimenter → Board
+status: draft
+version: 1
+---
+
+# Connect a board
+
+The experimenter plugs a Nyquist 1 into USB and chooses it in the browser. The page prepares the board for a recording.
+A board can already be at work for another program, so the page looks before it changes a setting.
+
+## Invariants
+
+- INV-006 — Open only the port that the person chose in the prompt of the browser.
+- INV-007 — Accept only a supported model. Name the model in the refusal of any other board.
+- INV-008 — Turn SD logging off and read back `0` before the first stream. If the board does not confirm, refuse the connection. Send no other SD card command.
+- INV-009 — Ask the board if a stream runs before sending a stop command. Never end an SD card recording or a WiFi stream without permission from the person.
+- INV-010 — Record the settings found on the board before changing them.
+- INV-011 — Release the port after a refusal, so that another program can use the board.
+
+## Scenarios
+
+| Given | When | Then |
+| --- | --- | --- |
+| An idle Nyquist 1 is plugged in | The person chooses it | Connect. Report the model, firmware version and calibration. |
+| The board records to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Leave the recording alone. Offer to stop it. |
+| The board records to its SD card | The person connects again and allows the stop | Stop the stream. Then connect. |
+| An earlier page left a stream running to USB only | The person chooses the board | Stop that stream and connect. |
+| The board streams to USB and to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Arriving samples do not prove that the card is idle. |
+| Samples arrive, and the board does not say where else the stream goes | Three seconds pass | Send no stop. Refuse with the reason `stream in progress` and offer to stop it. |
+| The board does not confirm that SD logging is off | The page checks the reply | Refuse the connection. Start no stream. |
+| Another program holds the port | The person chooses the board | Refuse with the reason `port in use`. |
+| The board stays silent | Three seconds pass | Refuse with the reason `no answer`. Release the port. |
+| The person closes the prompt | No port was chosen | Change nothing and show no error. |
+
+## Connection contract
+
+Open the port with a receive buffer of 1 MiB. The default of Web Serial is 255 bytes. Raise DTR, because the board sends nothing without it.
+Filter the prompt by USB vendor `0x04D8` and product `0xF794`.
+
+With SD logging on, the firmware also writes a USB stream to the card, over the last recording. INV-008 protects that recording.
+Firmware 3.10.0 answers these queries while a stream runs: `SYSTem:STReam:DATA?`, `SYSTem:STReam:INTerface?` and `SYSTem:STORage:SD:ENAble?`.
+Use them for INV-009. This was read in the firmware source. It has not been tried on a board.
+During a USB stream, the text of a reply arrives between samples. The page must find it there.
+
+The proof of concept sent the stop command first. It would have ended an SD card recording without a question.
+
+## Open Questions
+
+- [ ] Which firmware versions do we support? Only 3.10.0 was tested. Recommendation: refuse a version that cannot report its own highest rate, and point to the update.
+- [ ] What must the page do with a stream that goes to WiFi? Recommendation: treat it like an SD card recording and ask first.
