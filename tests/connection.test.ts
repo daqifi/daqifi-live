@@ -503,6 +503,35 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     }
   });
 
+  it('INV-046, INV-047: a board that is unplugged at any command of a refused start stays unplugged', async () => {
+    const visit = async (why: 'line' | 'answer', cutAt: number): Promise<boolean> => {
+      const state: BoardState = { mask: 1 };
+      const { session, link } = await connect(state);
+      await session.choose({ analog: 1, digital: 1 << 14 });
+      session.requestedHz = 100;
+      await session.start();
+      await session.stop();
+      const { recording } = session;
+      const from = link.sent.length;
+      if (why === 'line') state.owned = 1 << 14; // the line then also leaves the choice
+      else link.lose = /StreamData\?.*DC\?/;
+      const write = link.write.bind(link);
+      link.write = async (data) => {
+        if (link.sent.length - from >= cutAt) link.cut('The board was unplugged or restarted.');
+        return write(data);
+      };
+      const error = await session.start({ replaceUnsaved: true }).then(() => 'started', String);
+      assert.match(error, link.closed ? /unplugged or restarted/ : /DIO14|did not confirm/, `${why}, command ${cutAt}`);
+      if (link.closed) assert.deepEqual([session.phase, session.lostReason, session.recording === recording], ['closed', 'The board was unplugged or restarted.', true], `${why}, command ${cutAt}`);
+      return link.closed;
+    };
+    for (const why of ['line', 'answer'] as const) {
+      const cuts = await Promise.all(Array.from({ length: 40 }, (_, i) => visit(why, i)));
+      const commands = cuts.indexOf(false);
+      assert.ok(commands > 8 && !cuts.includes(true, commands), `${why}: from the first command past the last one, ${commands}`);
+    }
+  });
+
   it('INV-008: without a whole answer to the last question, there is no start', async () => {
     const { session, board, link } = await connect({ mask: 1 });
     await session.choose({ analog: 1, digital: 0 });

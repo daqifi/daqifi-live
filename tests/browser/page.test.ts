@@ -656,6 +656,33 @@ test('the page', { concurrency }, async (t) => {
     assert.deepEqual([await page.locator('#gutter b').allInnerTexts(), await facts(page)], [names, before]);
   });
 
+  void t.test('INV-046, INV-047: a board that is unplugged after a refused start can be connected again, and the recording stays', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await stop(page);
+    const before = await facts(page);
+    await onBoard(page, (port) => {
+      const receive = port.board.receive.bind(port.board);
+      let refused = false;
+      // The last question gets no answer. The board goes at the first command after that.
+      port.board.receive = (data) => {
+        const text = new TextDecoder().decode(data);
+        if (refused) port.unplug();
+        else if (/StreamData\?.*DC\?/.test(text)) refused = true;
+        else receive(data);
+      };
+    });
+    await page.click('#run');
+    await dialog(page);
+    await page.locator('#dialog-answers button').last().click();
+    await page.waitForSelector('#again:visible:enabled');
+    assert.equal(await page.locator('#run').isVisible(), false);
+    assert.match(await note(page), /unplugged.*Connect again/s);
+    assert.deepEqual(await facts(page), before);
+  });
+
   void t.test('a person who uses only the keyboard connects, records, reads values, saves and disconnects', async (t) => {
     const next = await keyToNextControl();
     if (engine !== 'webkit') assert.equal(next, 'Tab');
