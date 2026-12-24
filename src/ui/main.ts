@@ -199,7 +199,8 @@ function render(): void {
     return option;
   }));
 
-  $<HTMLButtonElement>('save').disabled = busy || !shown?.ended;
+  // The loss report is complete only after the board has stopped.
+  $<HTMLButtonElement>('save').disabled = busy || !shown?.ended || phase === 'stopping';
   $<HTMLButtonElement>('leave').disabled = busy;
   $('live').hidden = !running || time.following;
   $('empty').hidden = shown !== null;
