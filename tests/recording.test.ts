@@ -169,6 +169,33 @@ test('INV-029, INV-065: the summary shows every peak and every change of level, 
   }
 });
 
+test('INV-029, INV-065: a peak and a pulse stay on their side of a gap, and at the edge of the window', () => {
+  const store = new SampleStore(1, 1, 1e6);
+  // 1,000 samples in the first second, a gap of two seconds, then a peak and a pulse in the first sample behind it.
+  for (let n = 0; n < 6000; n++) store.append((n < 1000 ? n : n + 2000) / 1000, Int32Array.of(n === 1000 ? 4000 : 2000), n === 1000 ? 1 : 0);
+  const slots = (from: number): { peaks: number[]; pulses: number[] } => {
+    const [min, max] = [new Int16Array(100), new Int16Array(100)];
+    const digital = { lows: new Uint16Array(100), highs: new Uint16Array(100) };
+    store.envelope(from, 0.06, 100, min, max, digital);
+    const all = Array.from({ length: 100 }, (_, i) => i);
+    return { peaks: all.filter((i) => max[i] === 4000), pulses: all.filter((i) => digital.highs[i] === 1) };
+  };
+  assert.deepEqual(slots(0), { peaks: [50], pulses: [50] });
+  assert.deepEqual(slots(1.02), { peaks: [33], pulses: [33] });
+  assert.deepEqual(slots(2.999), { peaks: [0], pulses: [0] });
+});
+
+test('the reading line takes the nearest sample, also between two blocks of memory', () => {
+  for (const gap of [0, 5]) {
+    const store = new SampleStore(1, 1, 1e6);
+    for (let n = 0; n < 5000; n++) store.append(n / 1000 + (n >= 4096 ? gap : 0), Int32Array.of(n), n >= 4096 ? 1 : 0);
+    assert.deepEqual(store.at(4.0951), { seconds: 4.095, codes: [4095], levels: 0 });
+    assert.equal(store.at(4.096 + gap - 0.0001)!.levels, 1);
+    assert.equal(store.at(-1)!.codes[0], 0);
+    assert.equal(store.at(99)!.codes[0], 4999);
+  }
+});
+
 test('INV-030: missing samples and missing levels leave empty slots', () => {
   const recording = new Recording(setup());
   feed(recording, ...Array.from({ length: 1000 }, (_, n) => n).filter((n) => n < 400 || n >= 500)

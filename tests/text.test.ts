@@ -5,7 +5,7 @@ import { MEMORY_FULL, Recording } from '../src/session/recording.ts';
 import type { Session } from '../src/session/session.ts';
 import { boardText, duration, endText, facts, lossText, notes, period, rateChoices, unavailableText } from '../src/ui/text.ts';
 
-const recording = (change: Partial<Record<'damaged' | 'incomplete' | 'boardDropped' | 'late', number>> & { missing?: number } = {}): Recording => {
+const recording = (change: Partial<Record<'damaged' | 'incomplete' | 'boardDropped' | 'discardedAtStop' | 'late', number>> & { missing?: number } = {}): Recording => {
   const made = new Recording({
     analog: [], digital: [{ name: 'DIO0', channel: 0, label: '' }], requestedHz: 1000, timestampHz: 42_000_000, adcCodes: 4096,
     monitoringPaused: false, firmware: '3.10.0', simulated: false, limitBytes: 1e6,
@@ -59,6 +59,12 @@ test('INV-032, INV-035, INV-037: the counts of the loss stand apart, also after 
   saved.end('stopped');
   saved.saved = 'yes';
   assert.equal(fact(saved, 'Lost'), '919 missing');
+});
+
+test('INV-032: samples that the board discarded at the stop are named, and the page does not say that nothing was lost', () => {
+  const made = recording({ boardDropped: 0, discardedAtStop: 176 });
+  assert.equal(lossText(made), '0 missing · 176 discarded at the stop');
+  assert.equal(facts(made).find(({ name }) => name === 'Lost')!.state, 'warn');
 });
 
 test('INV-038, INV-041: a download that started is not shown as saved', () => {

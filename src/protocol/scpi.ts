@@ -16,6 +16,8 @@ export const Scpi = {
   digitalPort: (on: boolean) => `DIO:PORt:ENAble ${on ? 1 : 0}`,
   /** 0 = input, 1 = output. A line that another function of the board uses gives an error. */
   digitalDirection: (line: number) => `DIO:PORt:DIRection? ${line}`,
+  /** 1 while a stream runs. */
+  streamState: 'SYSTem:StreamData?',
   streamStats: 'SYSTem:STReam:STATS?',
   /** The board's own voltage and temperature readings, which share the ADC scan with the inputs. */
   monitoring: (on: boolean) => `CONFigure:ADC:OBDiag ${on ? 1 : 0}`,

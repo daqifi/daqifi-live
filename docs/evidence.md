@@ -6,12 +6,14 @@ These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recordin
 
 | Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 10 s | no | 60 | 10% | 0 |
-| 16 | 10 s | no | 60 | 14% | 0 |
-| 16 | 10 s | 4 times | 60 | 23% | 0 |
-| 16 | 1 s | 4 times | 60 | 27% | 0 |
-| 16 | 10 s | 6 times | 60 | 35% | 0 |
+| 0 | 10 s | no | 60 | 8% | 0 |
+| 16 | 10 s | no | 60 | 9% | 0 |
+| 16 | 10 s | 4 times | 60 | 34% | 0 |
+| 16 | 1 s | 4 times | 60 | 43% | 0 |
+| 16 | 10 s | 6 times | 60 | 52% | 0 |
 
+- One recording of 16 inputs and 16 lines ran until memory was full. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB, and the whole page took 532 MB. Later changes to the stop and to the drawing were not in that run.
+- The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
 - No run of this repository has used a real board.
 

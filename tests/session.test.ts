@@ -335,6 +335,60 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.deepEqual([boardDropped, boardAgrees], [missing, true]);
   });
 
+  it('INV-032, INV-035: samples that the board had taken and discarded at the stop are reported', async () => {
+    for (const digital of [0, 0b1]) {
+      const { session, board } = await connect();
+      await session.choose({ analog: all, digital });
+      session.requestedHz = 4921;
+      await session.start();
+      await sleep(100);
+      Object.defineProperty(board, 'available', { configurable: true, value: 0 }); // nobody reads, up to the stop
+      await sleep(365);
+      const stopped = session.stop();
+      await sleep(20);
+      Reflect.deleteProperty(board, 'available');
+      await stopped;
+      const { samples, missing, discardedAtStop, nothingLost } = session.recording!;
+      assert.ok(discardedAtStop > 50, `${discardedAtStop}`);
+      assert.deepEqual([missing, nothingLost], [0, false]);
+      assert.equal(samples + discardedAtStop, board.takenSamples, 'each sample counts once, also with digital lines');
+      await session.close();
+    }
+  });
+
+  it('a lost stop at one sample per second is noticed, although the board is quiet between samples', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 1;
+    await session.start();
+    link.lose = /StopStreamData/;
+    await session.stop();
+    assert.deepEqual([board.streaming, session.mayStillStream], [true, true]);
+    session.recording!.saved = 'yes';
+    await assert.rejects(session.start(), /can still be streaming/);
+    link.lose = null;
+    await session.start();
+    await session.stop();
+    assert.deepEqual([board.streaming, session.mayStillStream], [false, false]);
+    await session.close();
+  });
+
+  it('INV-019: a start without samples whose stop is lost gives that reason, also when monitoring was paused', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: all, digital: 0 });
+    session.requestedHz = 4921;
+    board.mute = true;
+    link.lose = /StopStreamData/;
+    await assert.rejects(session.start(), /sent no samples and did not confirm the stop/);
+    assert.deepEqual([session.phase, session.mayStillStream], ['idle', true]);
+    board.mute = false;
+    link.lose = null;
+    await session.start();
+    await session.stop();
+    assert.deepEqual([session.mayStillStream, board.monitoring], [false, true]);
+    await session.close();
+  });
+
   it('a board that does not answer the stop: the recording is kept, and the page says so', async () => {
     const { session, link } = await connect();
     await session.choose({ analog: 1, digital: 0 });

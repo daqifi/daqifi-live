@@ -146,33 +146,39 @@ export class SampleStore {
     const to = from + secondsPerColumn * columns;
     for (let b = this.firstBlock(from); b < this.blocks.length && this.blocks[b].times[0] < to; b++) {
       const block = this.blocks[b];
-      const samplesPerColumn = (secondsPerColumn * block.length) / Math.max(1e-9, block.times[block.length - 1] - block.times[0]);
-      // The coarsest summary that still has two buckets in every slot; -1 = the samples themselves.
-      const level = LEVELS.findLastIndex((size) => size * 2 <= samplesPerColumn);
-      const size = level < 0 ? 1 : LEVELS[level];
-      const low = level < 0 ? block.codes : block.summaries[level].min;
-      const high = level < 0 ? block.codes : block.summaries[level].max;
-      const perChannel = BLOCK / size;
-      const count = Math.ceil(block.length / size);
-      for (let i = 0; i < count; i++) {
-        const column = Math.floor((block.times[i * size] - from) / secondsPerColumn);
-        if (column < 0) continue;
+      const { times, length, codes, summaries, levels, present } = block;
+      const columnOf = (i: number): number => Math.floor((times[i] - from) / secondsPerColumn);
+      for (let i = 0, size = 1; i < length; i += size) {
+        const column = columnOf(i);
         if (column >= columns) break;
+        // The largest summary that starts here and lasts half a slot at most, so that a peak is never more than
+        // that out of place. One that goes across a gap, or into the first slot from before it, is split up.
+        let level = LEVELS.length - 1;
+        for (; level >= 0; level--) {
+          if (i % LEVELS[level] !== 0) continue;
+          const last = Math.min(i + LEVELS[level], length) - 1;
+          if (times[last] - times[i] <= secondsPerColumn / 2 && (column >= 0 || times[last] < from)) break;
+        }
+        size = level < 0 ? 1 : LEVELS[level];
+        if (column < 0) continue;
+        const summary = level < 0 ? null : summaries[level];
+        const [low, high] = summary ? [summary.min, summary.max] : [codes, codes];
+        const [at, perChannel] = [i / size, BLOCK / size];
         for (let c = 0; c < this.channels; c++) {
           const slot = c * columns + column;
-          const lowest = low[c * perChannel + i];
-          const highest = high[c * perChannel + i];
+          const lowest = low[c * perChannel + at];
+          const highest = high[c * perChannel + at];
           if (highest === GAP) continue;
           if (lowest < min[slot]) min[slot] = lowest;
           if (highest > max[slot]) max[slot] = highest;
         }
         if (this.lines === 0) continue;
-        if (level >= 0) {
-          digital.lows[column] |= block.summaries[level].lows[i];
-          digital.highs[column] |= block.summaries[level].highs[i];
-        } else if (block.present[i] === 1) {
-          digital.lows[column] |= ~block.levels[i] & this.lines;
-          digital.highs[column] |= block.levels[i];
+        if (summary) {
+          digital.lows[column] |= summary.lows[at];
+          digital.highs[column] |= summary.highs[at];
+        } else if (present[i] === 1) {
+          digital.lows[column] |= ~levels[i] & this.lines;
+          digital.highs[column] |= levels[i];
         }
       }
     }
@@ -193,11 +199,17 @@ export class SampleStore {
   /** The sample nearest to a time: a code per channel and the digital levels, null where missing. */
   at(seconds: number): { seconds: number; codes: (number | null)[]; levels: number | null } | null {
     if (this.length === 0) return null;
-    const block = this.blocks[this.firstBlock(seconds)];
-    let i = Math.min(lowerBound(block.times, block.length, seconds), block.length - 1);
-    if (i > 0 && seconds - block.times[i - 1] < block.times[i] - seconds) i--;
-    const run = this.run(block);
-    return { seconds: block.times[i], codes: Array.from({ length: this.channels }, (_, c) => run.code(c, i)), levels: run.levels(i) };
+    const after = this.firstBlock(seconds);
+    const { times, length } = this.blocks[after];
+    const i = Math.min(lowerBound(times, length, seconds), length - 1);
+    // The sample before it can be the last one of the block before.
+    const [block, before] = i > 0 || after === 0 ? [after, Math.max(0, i - 1)] : [after - 1, BLOCK - 1];
+    return seconds - this.blocks[block].times[before] < times[i] - seconds ? this.sample(block, before) : this.sample(after, i);
+  }
+
+  private sample(b: number, i: number): { seconds: number; codes: (number | null)[]; levels: number | null } {
+    const run = this.run(this.blocks[b]);
+    return { seconds: run.time(i), codes: Array.from({ length: this.channels }, (_, c) => run.code(c, i)), levels: run.levels(i) };
   }
 
   /** All samples, a block at a time. */

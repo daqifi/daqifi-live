@@ -65,21 +65,21 @@ export interface Fact {
 }
 
 /** The three counts stay apart: one damaged part can also leave a gap. */
-export function lossText({ missing, damaged, incomplete, boardDropped, boardAgrees, nothingLost }: Recording): string {
+export function lossText({ missing, damaged, incomplete, discardedAtStop, boardDropped, boardAgrees, nothingLost }: Recording): string {
   if (nothingLost) return 'None';
   const count = (value: number, word: string): string[] => (value > 0 ? [`${grouped.format(value)} ${word}`] : []);
-  const page = [`${grouped.format(missing)} missing`, ...count(damaged, 'damaged'), ...count(incomplete, 'incomplete')];
+  const page = [`${grouped.format(missing)} missing`, ...count(damaged, 'damaged'), ...count(incomplete, 'incomplete'), ...count(discardedAtStop, 'discarded at the stop')];
   return [...page, ...(typeof boardDropped === 'number' && !boardAgrees ? [`the board counted ${grouped.format(boardDropped)}`] : [])].join(' · ');
 }
 
 const SAVED = { no: 'No', 'download started': 'Download started', yes: 'Yes' } as const;
 
 export function facts(recording: Recording): Fact[] {
-  const { setup, samples, store, measuredHz, nothingLost, saved, ended, secondsLeft } = recording;
+  const { setup, samples, store, measuredHz, nothingLost, unbroken, saved, ended, secondsLeft } = recording;
   return [
     { name: 'Length', value: duration(store.latest) },
     { name: 'Samples', value: grouped.format(samples) },
-    { name: 'Lost', value: lossText(recording), state: nothingLost ? 'good' : 'bad' },
+    { name: 'Lost', value: lossText(recording), state: nothingLost ? 'good' : unbroken ? 'warn' : 'bad' },
     { name: 'Requested', value: hertz(setup.requestedHz) },
     { name: 'Measured', value: measuredHz === null ? 'not measured' : hertz(measuredHz) },
     ended

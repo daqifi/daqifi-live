@@ -232,7 +232,7 @@ export class Session {
       try {
         await this.startStream(this.newRecording(pause));
       } catch (error) {
-        if (pause) await this.command(Scpi.monitoring(true));
+        if (pause && !this.mayStillStream) await this.resumeMonitoring();
         throw error;
       }
       // The memory limit, or a lost link, can have ended it already.
@@ -268,9 +268,8 @@ export class Session {
     if (this.isClosed()) throw new TransportError('The connection to the board was lost.');
     // No sample: the board refused, and its error queue says why.
     this.target = null;
-    await this.send(Scpi.stop);
-    await this.untilQuiet(STOP_MS);
-    this.reading = 'text';
+    this.mayStillStream = !(await this.stopStream());
+    if (this.mayStillStream) throw new TransportError('The board sent no samples and did not confirm the stop. It can still be streaming.');
     const refusal = scpiError(await this.ask(Scpi.nextError, isError))!;
     throw new TransportError(refusal.code === 0
       ? 'The board accepted the start but sent no samples.'
@@ -291,29 +290,53 @@ export class Session {
   private async finish(recording: Recording): Promise<void> {
     this.phase = 'stopping';
     this.options.onChange?.();
-    await this.send(Scpi.stop);
-    const quiet = await this.untilQuiet(STOP_MS);
-    if (quiet) this.decoder.finish();
-    recording.end(STOPPED);
-    this.target = null;
-    this.reading = quiet ? 'text' : 'nothing';
-    this.clearText();
-    const dropped = quiet ? await this.readBoardLoss() : null;
-    recording.boardDropped = dropped;
-    this.mayStillStream = dropped === null;
-    if (dropped !== null && recording.setup.monitoringPaused) await this.resumeMonitoring();
+    const stopped = await this.stopStream((quiet) => {
+      if (quiet) this.decoder.finish(); // else the last message is not cut off: more of it comes
+      recording.end(STOPPED);
+      this.target = null;
+    });
+    this.mayStillStream = !stopped;
+    const loss = stopped ? await this.readBoardLoss() : null;
+    recording.boardDropped = loss && loss.dropped;
+    // A full memory ends the recording before the board stops, so that rest is not a part of it.
+    if (loss && !recording.memoryFull) recording.discardedAtStop = loss.discarded;
+    if (stopped && recording.setup.monitoringPaused) await this.resumeMonitoring();
     if (!this.isClosed()) this.phase = 'idle';
   }
 
-  /** The board's count of the samples it dropped, or null when it does not answer. */
-  private async readBoardLoss(): Promise<number | null> {
+  /**
+   * Stops the board, and asks whether it did. Silence alone proves nothing: at 1 Hz the board is quiet
+   * between two samples. `onEnd` runs once the last samples are in, or when the wait for them is over.
+   */
+  private async stopStream(onEnd?: (quiet: boolean) => void): Promise<boolean> {
+    await this.send(Scpi.stop);
+    const quiet = await this.untilQuiet(STOP_MS);
+    onEnd?.(quiet);
+    this.reading = quiet ? 'text' : 'nothing';
+    this.clearText();
+    if (!quiet) return false;
+    try {
+      if ((await this.ask(Scpi.streamState, isFlag)) === '0') return true;
+    } catch (error) {
+      if (!(error instanceof TransportError)) throw error;
+    }
+    this.reading = 'nothing';
+    return false;
+  }
+
+  /** The board's own counts for the last stream, or null when it does not answer. */
+  private async readBoardLoss(): Promise<{ dropped: number; discarded: number } | null> {
     this.lines = [];
     await this.send(Scpi.streamStats);
     // The lines come in one burst, so quiet means that all of them are here.
     if (!(await this.until(() => this.lines.some((line) => line.startsWith('QueueDroppedSamples')), REPLY_MS))) return null;
     await this.untilQuiet(REPLY_MS);
     const stats = parseStats(this.lines);
-    return stats.QueueDroppedSamples + (stats.DioDroppedSamples ?? 0);
+    return {
+      dropped: stats.QueueDroppedSamples + (stats.DioDroppedSamples ?? 0),
+      // The analog and the digital part of one sample have a count each.
+      discarded: Math.max(stats.StopDiscardedSamples ?? 0, stats.StopDiscardedDioSamples ?? 0),
+    };
   }
 
   private async resumeMonitoring(): Promise<void> {
@@ -328,16 +351,9 @@ export class Session {
 
   /** Before a new start: the last stop was not confirmed. */
   private async endOldStream(): Promise<void> {
-    await this.send(Scpi.stop);
-    const quiet = await this.untilQuiet(STOP_MS);
-    this.reading = 'text';
-    this.clearText();
-    if (!quiet || (await this.readBoardLoss()) === null) {
-      if (!quiet) this.reading = 'nothing';
-      throw new TransportError('The board does not answer. It can still be streaming.');
-    }
+    if (!(await this.stopStream())) throw new TransportError('The board did not confirm the stop. It can still be streaming.');
     this.mayStillStream = false;
-    await this.resumeMonitoring();
+    if (this.monitoringFound) await this.resumeMonitoring();
   }
 
   // --- link ---------------------------------------------------------------------------------------

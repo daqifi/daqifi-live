@@ -115,7 +115,7 @@ export class SimulatedBoard {
   private baseTicks = 0;
   private readonly noise: Noise;
   private readonly writer = new Writer();
-  private readonly stats = { streamed: 0, dropped: 0, digitalDropped: 0, bytes: 0, discarded: 0 };
+  private readonly stats = { streamed: 0, dropped: 0, digitalDropped: 0, bytes: 0, discarded: 0, digitalDiscarded: 0 };
 
   constructor(state: BoardState = {}) {
     this.state = state;
@@ -131,6 +131,10 @@ export class SimulatedBoard {
 
   get firmware(): string {
     return this.state.firmware ?? '3.10.0';
+  }
+
+  get takenSamples(): number {
+    return this.stats.streamed;
   }
 
   get droppedSamples(): number {
@@ -303,10 +307,12 @@ export class SimulatedBoard {
     },
     { pattern: 'SYSTem:StartStreamData', run: ([value]) => this.start(integer(value, 1, 22_000)) },
     { pattern: 'SYSTem:StopStreamData', whileStreaming: true, run: () => this.stop() },
+    { pattern: 'SYSTem:StreamData?', whileStreaming: true, run: () => (this.streaming ? '1' : '0') },
     {
       pattern: 'SYSTem:STReam:STATS?', whileStreaming: true,
       run: () => [
         `TotalSamplesStreamed=${this.stats.streamed}`, `StopDiscardedSamples=${this.stats.discarded}`,
+        `StopDiscardedDioSamples=${this.stats.digitalDiscarded}`,
         `TotalBytesStreamed=${this.stats.bytes}`, `QueueDroppedSamples=${this.stats.dropped}`, 'UsbDroppedBytes=0',
         `DioDroppedSamples=${this.stats.digitalDropped}`,
       ].join('\r\n'),
@@ -325,14 +331,16 @@ export class SimulatedBoard {
     this.baseTicks = Math.floor((this.now / 1000) * TIMESTAMP_HZ) % 2 ** 32;
     this.startedAt = this.mute ? Infinity : this.now;
     this.emitted = this.poolRead = this.poolUsed = 0;
-    Object.assign(this.stats, { streamed: 0, dropped: 0, digitalDropped: 0, bytes: 0, discarded: 0 });
+    Object.assign(this.stats, { streamed: 0, dropped: 0, digitalDropped: 0, bytes: 0, discarded: 0, digitalDiscarded: 0 });
     this.streaming = true;
   }
 
   private stop(): void {
     if (!this.streaming) return;
     this.streaming = false;
+    // What was taken and not yet encoded is never sent.
     this.stats.discarded = this.poolUsed;
+    for (let i = 0; i < this.poolUsed; i++) if (this.poolDigital[(this.poolRead + i) % POOL_SAMPLES] !== -1) this.stats.digitalDiscarded++;
     this.poolUsed = 0;
   }
 
