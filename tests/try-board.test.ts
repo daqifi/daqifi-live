@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import { type BoardState, SimulatedBoard } from '../src/sim/board.ts';
 
 /** Runs bench/try-board.ts on a pseudo-terminal with the simulated board behind it. */
-async function tryBoard(state: BoardState, args: string[] = [], lose?: RegExp, unplugAfterMs = Infinity): Promise<{ board: SimulatedBoard; code: number; output: string; received: string[] }> {
-  const board = new SimulatedBoard(state);
+async function tryBoard(state: BoardState | SimulatedBoard, args: string[] = [], lose?: RegExp, unplugAfterMs = Infinity): Promise<{ board: SimulatedBoard; code: number; output: string; received: string[] }> {
+  const board = state instanceof SimulatedBoard ? state : new SimulatedBoard(state);
   const port = spawn('python3', [new URL('pseudo-port.py', import.meta.url).pathname], { stdio: ['pipe', 'pipe', 'pipe'] });
   const received: string[] = [];
   port.stdout.on('data', (chunk: Buffer) => {
@@ -54,6 +54,15 @@ test('the script for a real board passes every check on the simulated one, and l
     [board.settings, board.streaming],
     [{ mask: 0x21, digitalPort: true, monitoring: false, format: 0, target: 0, power: 1, echo: 1 }, false],
   );
+});
+
+test('INV-054: with permission, the script passes on a board whose stream goes to the SD card', async () => {
+  const board = new SimulatedBoard({ sdLogging: true });
+  board.target = 2;
+  const { code, output } = await tryBoard(board, ['--seconds', '1', '--allow-sd-off']);
+  saved(output);
+  assert.match(output, /13 of 13 checks passed\.\n$/, output);
+  assert.deepEqual([code, board.sdLogging, board.target], [0, false, 0]);
 });
 
 test('INV-009: the script changes nothing on a board that is at work', async () => {
