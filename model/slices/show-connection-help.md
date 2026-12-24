@@ -23,6 +23,8 @@ Answer one question: what can I do now to get this board connected?
 | A policy blocks serial devices | The person tries to connect | Say that an administrator can allow this site. Link the page for administrators. |
 | The DAQiFi app holds the port | The person tries to connect | Tell the person to disconnect the board in that program. |
 | The board records to its SD card | The page shows the refusal | Offer two choices: leave it alone, or stop the recording and connect. |
+| The board streams over WiFi | The page shows the refusal | Offer two choices: leave it alone, or stop the stream and connect. |
+| The firmware is too old | The page shows the refusal | Name the version that was found. Link the firmware update. |
 | A stream is in progress and its target is unknown | The page shows the refusal | Offer the same two choices, and say that a recording can end. |
 | The board is another model | The page shows the refusal | Name the model and say that this page supports the Nyquist 1. |
 | The page is open on an address without HTTPS | The start page opens | Say that the browser needs a secure address. |

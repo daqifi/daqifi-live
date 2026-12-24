@@ -10,7 +10,7 @@ A person without a board can try the same page with simulated signals.
 - [Slice specifications](model/slices/): the rules and failure cases of each slice.
 - [Evidence](docs/evidence.md): what a proof of concept showed, and what nobody has tested.
 
-![A visitor tries the demo. An experimenter connects a board, chooses inputs, records, saves the recording and releases the board. A recording survives a lost connection.](model/model.svg)
+![A visitor tries the demo. An experimenter connects a board, chooses inputs, records, saves the recording and releases the board. A recording survives a lost connection. A full recording stops by itself.](model/model.svg)
 
 See the [contributor instructions](AGENTS.md) for the process and the checks.
 

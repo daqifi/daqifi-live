@@ -16,7 +16,7 @@ Keep the page small. Use the DAQiFi app for WiFi, SD cards, digital channels, an
 
 - A new visitor sees moving signals within ten seconds of opening the page, without a board.
 - A person with a board sees its signals within one minute, with nothing to install.
-- The page reports every sample that is missing, damaged or discarded. A reader can tell simulated signals from real ones, also in the saved file.
+- The page reports every sample that is missing or damaged. A full memory stops the recording and removes nothing. A reader can tell simulated signals from real ones, also in the saved file.
 - A cable that comes loose does not cost the person the recording up to that moment.
 - The board works with other programs afterwards, with the settings that it had before.
 - Connecting never ends a recording that someone else started, unless the person allows it.

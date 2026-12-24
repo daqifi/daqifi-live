@@ -33,7 +33,7 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
 - It sent a stop command as soon as it connected. That ends an SD card recording without a question. See [Connect a board](../model/slices/connect-board.md).
 - It left the command echo off and the inputs on. See [Release the board](../model/slices/release-board.md).
-- It discarded the oldest samples when memory was full. See [Receive samples](../model/slices/receive-samples.md).
+- It discarded the oldest samples when memory was full. See [Stop a full recording](../model/slices/stop-full-recording.md).
 
 ## Not tested
 

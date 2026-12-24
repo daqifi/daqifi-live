@@ -111,7 +111,7 @@ storyline "Record a signal" after "Try it without a board" {
       "time stamps"
       codes
       missing assigned
-      discarded assigned
+      damaged assigned
     }
   }
 
@@ -126,7 +126,7 @@ storyline "Record a signal" after "Try it without a board" {
   slice "Show Recording Health" {
     view Recording Health from "Samples Stored" note "slices/show-recording-health.md" {
       missing
-      discarded
+      damaged
       "time left" derived
     }
     ui Status Bar @Experimenter
@@ -136,6 +136,7 @@ storyline "Record a signal" after "Try it without a board" {
     ui Stop Button @Experimenter
     command Stop Recording note "slices/stop-recording.md"
     event Recording Stopped @Recording {
+      reason assigned
       "samples kept" assigned
       missing assigned
       "dropped by the board" assigned
@@ -144,6 +145,7 @@ storyline "Record a signal" after "Try it without a board" {
 
   slice "Show Recording" {
     view Recording Summary from "Recording Stopped" note "slices/show-recording.md" {
+      reason
       "samples kept"
       missing
       "dropped by the board"
@@ -197,6 +199,19 @@ storyline "Keep a recording when the board goes away" after "Record a signal" {
   slice "Board and Recording after a lost connection" {
     view Board Summary again from "Connection Lost"
     view Recording Summary again from "Connection Lost"
+    ui Recording Review @Experimenter
+  }
+}
+
+storyline "Stop when memory is full" after "Record a signal" {
+  slice "Stop Full Recording" {
+    processor Memory Guard from "Recording Health"
+    command Stop Full Recording note "slices/stop-full-recording.md"
+    event Recording Stopped @Recording
+  }
+
+  slice "Recording Summary after a full recording" {
+    view Recording Summary again from "Recording Stopped"
     ui Recording Review @Experimenter
   }
 }

@@ -14,6 +14,7 @@ The experimenter saves the recording as a CSV file for a spreadsheet or a script
 
 - INV-039 — Write one row per sample, in volts, with the time in seconds. Leave the cell of a missing value empty.
 - INV-040 — Keep the data on the computer of the person. Send no sample, serial number or file to a server.
+- INV-055 — Start the CSV with the column names. Put the rate, firmware version and number of missing samples in the suggested file name.
 - INV-041 — Report a recording as saved only when the browser confirms that the file is complete.
 
 ## Scenarios
@@ -24,8 +25,5 @@ The experimenter saves the recording as a CSV file for a spreadsheet or a script
 | The person closes the file dialog | No file was chosen | Change nothing. The recording stays unsaved. |
 | The disk is full | The write fails | Report the failure. Keep the recording. |
 | The browser can only start a download | The person saves | Say that the download started. Do not say that the file is saved. |
+| A recording at 1,000 Hz lost 3 samples | The page suggests a file name | Include `1000Hz`, `fw3.10.0` and `lost3`. |
 | The signals are simulated | The person opens the file | Read `simulated` in every heading. |
-
-## Open Questions
-
-- [ ] Must the file also hold the rate, the firmware version and the loss? A header above the column names breaks some spreadsheet imports. Recommendation: keep the CSV plain and put these facts in the file name or a second file.

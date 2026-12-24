@@ -18,6 +18,7 @@ A board can already be at work for another program, so the page looks before it 
 - INV-008 — Turn SD logging off and read back `0` before the first stream. If the board does not confirm, refuse the connection. Send no other SD card command.
 - INV-009 — Ask the board if a stream runs before sending a stop command. Never end an SD card recording or a WiFi stream without permission from the person.
 - INV-010 — Record the settings found on the board before changing them.
+- INV-052 — Accept only firmware that reports its own highest rate. Point to the firmware update in the refusal of an older version.
 - INV-011 — Release the port after a refusal, so that another program can use the board.
 
 ## Scenarios
@@ -27,6 +28,8 @@ A board can already be at work for another program, so the page looks before it 
 | An idle Nyquist 1 is plugged in | The person chooses it | Connect. Report the model, firmware version and calibration. |
 | The board records to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Leave the recording alone. Offer to stop it. |
 | The board records to its SD card | The person connects again and allows the stop | Stop the stream. Then connect. |
+| The board streams over WiFi | The person chooses it over USB | Refuse with the reason `streaming over WiFi`. Leave the stream alone. Offer to stop it. |
+| The firmware does not report a highest rate | The person chooses the board | Refuse with the reason `firmware too old`. Change no setting. |
 | An earlier page left a stream running to USB only | The person chooses the board | Stop that stream and connect. |
 | The board streams to USB and to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Arriving samples do not prove that the card is idle. |
 | Samples arrive, and the board does not say where else the stream goes | Three seconds pass | Send no stop. Refuse with the reason `stream in progress` and offer to stop it. |
@@ -45,9 +48,7 @@ Firmware 3.10.0 answers these queries while a stream runs: `SYSTem:STReam:DATA?`
 Use them for INV-009. This was read in the firmware source. It has not been tried on a board.
 During a USB stream, the text of a reply arrives between samples. The page must find it there.
 
+INV-052 needs `streaming.current_max_rate_hz` in the reply to `CONFigure:CAPabilities:JSON?`. The firmware source has it from version 3.5.0. Check the reply and not the version number.
+Only 3.10.0 has run with this page. Test the oldest version that we name as supported.
+
 The proof of concept sent the stop command first. It would have ended an SD card recording without a question.
-
-## Open Questions
-
-- [ ] Which firmware versions do we support? Only 3.10.0 was tested. Recommendation: refuse a version that cannot report its own highest rate, and point to the update.
-- [ ] What must the page do with a stream that goes to WiFi? Recommendation: treat it like an SD card recording and ask first.
