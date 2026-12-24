@@ -27,6 +27,12 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 - The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
 - A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
 
+## Replies of a real board in the tests
+
+- `tests/fixtures/replies-3.10.0.json` has nine replies that one Nyquist 1 with firmware 3.10.0 sent over USB on 2026-12-23. The simulated board sends the same bytes.
+- `tests/fixtures/capabilities-3.7.2.json` is the capability report of a Nyquist 1 with firmware 3.7.2. It comes from the tests of Daqifi.Core. The serial number is replaced by zeros.
+- The samples in the tests are made by this repository. Nobody has kept the bytes of a real stream. The script in [Try a real board](try-a-board.md) keeps them.
+
 ## The proof of concept
 
 A proof of concept ran on 2026-12-23. It is evidence for the [slice specifications](../model/slices/). The demo reuses parts of its code.

@@ -139,6 +139,7 @@ export class Session {
     } catch (error) {
       if (this.isClosed()) throw new TransportError(LOST);
       const release = await this.letGo();
+      if (this.lostReason !== null) throw new TransportError(LOST); // it was already on its way out
       if (error instanceof TransportError) error.release = release;
       throw error;
     }
@@ -592,7 +593,7 @@ export class Session {
     await this.send(query);
     let answer: string | undefined;
     if (await this.until(() => (answer = this.lines.find(matches)) !== undefined, limitMs)) return answer!;
-    throw new TransportError(`The board did not answer ${query}.`);
+    throw new TransportError(this.isClosed() ? LOST : `The board did not answer ${query}.`);
   }
 
   /** Sends a command that has no reply, and asks the error queue whether the board took it. */

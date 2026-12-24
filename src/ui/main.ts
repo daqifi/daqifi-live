@@ -51,12 +51,15 @@ async function act(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    report(error);
+    if (!isLoss(error)) report(error);
   } finally {
     busy = false;
     render();
   }
 }
+
+/** The page already shows that the board is gone, with the cause. */
+const isLoss = (error: unknown): boolean => error instanceof TransportError && session?.phase === 'closed';
 
 function report(error: unknown): void {
   const known = error instanceof TransportError || error instanceof SaveError;
@@ -159,7 +162,9 @@ function ask({ title, text, link, answers }: Question): Promise<boolean> {
 }
 
 function choose(change: Partial<Choice>): void {
-  session!.choose({ ...session!.choice, ...change }).catch(report);
+  session!.choose({ ...session!.choice, ...change }).catch((error: unknown) => {
+    if (!isLoss(error)) report(error);
+  });
 }
 
 // --- controls -------------------------------------------------------------------------------------

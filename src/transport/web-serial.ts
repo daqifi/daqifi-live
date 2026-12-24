@@ -15,6 +15,7 @@ export interface SerialLike {
 }
 
 export const UNPLUGGED = 'The board was unplugged or restarted.';
+const LOST = 'The connection to the board was lost.';
 
 /**
  * A browser whose setting blocks serial devices opens no prompt, and gives the same error as a prompt that
@@ -22,6 +23,8 @@ export const UNPLUGGED = 'The board was unplugged or restarted.';
  */
 const NO_PROMPT_MS = 200;
 const CLOSE_MS = 1000;
+/** Reading what a board sent before it was unplugged. The browser holds 5 seconds of samples at most. */
+const DRAIN_MS = 3000;
 
 const isError = (error: unknown, name: string): boolean => error instanceof DOMException && error.name === name;
 
@@ -44,7 +47,10 @@ export class WebSerialTransport implements Transport {
   private readonly port: SerialPortLike;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  /** Runs until the browser has no more data for this page. */
+  private reading: Promise<void> | null = null;
   private closing: Promise<void> | null = null;
+  private lost = false;
   private events: TransportEvents | null = null;
 
   constructor(port: SerialPortLike) {
@@ -68,15 +74,15 @@ export class WebSerialTransport implements Transport {
     }
     this.events = events;
     this.writer = this.port.writable!.getWriter();
-    void this.read(events);
+    this.reading = this.read(events);
   }
 
   async write(data: Uint8Array): Promise<void> {
-    if (!this.writer) throw new TransportError('The board is not connected.');
+    if (!this.writer) throw new TransportError(this.lost ? LOST : 'The board is not connected.');
     try {
       await this.writer.write(data);
     } catch (error) {
-      if (error instanceof DOMException) throw new TransportError('The connection to the board was lost.');
+      if (this.closing || error instanceof DOMException) throw new TransportError(LOST);
       throw error;
     }
   }
@@ -85,12 +91,13 @@ export class WebSerialTransport implements Transport {
     return this.end(null);
   }
 
+  /** The browser can still hold samples from before. It gives them to the reader, and then the error. */
   private readonly onDisconnect = (): void => {
-    void this.end(UNPLUGGED);
+    void within(DRAIN_MS, this.reading ?? undefined).then(() => this.end(UNPLUGGED));
   };
 
   private async read(events: TransportEvents): Promise<void> {
-    let reason = 'The connection to the board was lost.';
+    let reason = LOST;
     // After an error that is not fatal, such as an overrun, `readable` is a new stream.
     while (this.port.readable && !this.closing) {
       this.reader = this.port.readable.getReader();
@@ -116,6 +123,7 @@ export class WebSerialTransport implements Transport {
 
   /** The first caller gives the reason. */
   private end(reason: string | null): Promise<void> {
+    this.lost ||= this.closing === null && reason !== null;
     this.closing ??= this.letGo().then(() => this.events?.onClosed(reason));
     return this.closing;
   }
