@@ -7,6 +7,7 @@ import { findStreamAnswer, Scpi, STREAM_QUESTION } from '../src/protocol/scpi.ts
 import type { Choice } from '../src/session/inputs.ts';
 import type { Recording } from '../src/session/recording.ts';
 import { Session } from '../src/session/session.ts';
+import { RefusalError } from '../src/session/refusal.ts';
 import { SETTINGS, settingNames } from '../src/session/settings.ts';
 import { lossText } from '../src/ui/text.ts';
 import { TtyTransport } from './tty.ts';
@@ -28,6 +29,15 @@ function check(name: string, passed: boolean, detail = ''): void {
   console.log(`${passed ? 'PASS' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`);
 }
 class StopHere extends Error {}
+
+/** What the person can do about an error that is no fault of the page. */
+function advice(error: unknown): string | null {
+  const text = String(error);
+  if (open.session?.lostReason) return `${open.session.lostReason} Restart the board, because its settings can be different. Then run the script again.`;
+  if (error instanceof RefusalError && error.reason === 'port in use') return 'Another program has the port. Close the DAQiFi app and each browser tab with the page, then run the script again.';
+  if (/ENOENT|ENXIO|ENODEV/.test(text)) return `There is no port ${path}. Check the cable, look for the name again and run the script again.`;
+  return null;
+}
 
 /** Sends lines to the board and returns what came back, without the page's session. */
 async function consoleWith(lines: string[]): Promise<Record<string, string>> {
@@ -68,26 +78,32 @@ async function connect(): Promise<{ session: Session; link: TtyTransport }> {
   return { session, link };
 }
 
-async function record(session: Session, choice: Choice, hz: 'highest' | number): Promise<Recording> {
+/** `keep` gets the bytes from the start to the stop, and none from before: a reply there has the serial number of the board. */
+async function record(session: Session, choice: Choice, hz: 'highest' | number, link?: TtyTransport, keep?: (chunk: Uint8Array) => void): Promise<Recording> {
   await session.choose(choice);
   session.requestedHz = hz === 'highest' ? session.limits!.paused : hz;
+  if (link && keep) link.onBytes = keep;
   await session.start({ replaceUnsaved: true });
   await sleep(seconds * 1000);
   await session.stop();
+  if (link) link.onBytes = null;
+  if (session.lostReason) throw new StopHere(advice(null)!);
   return session.recording!;
 }
 const outcome = (recording: Recording): string =>
   `${recording.samples} samples, ${recording.measuredHz?.toFixed(1) ?? 'not measured'} Hz of ${recording.setup.requestedHz} Hz, lost: ${lossText(recording)}`;
 const good = (recording: Recording): boolean => recording.nothingLost && recording.samples > 0.9 * seconds * recording.setup.requestedHz;
 
-let samples: Uint8Array[] = [];
+const samples: Uint8Array[] = [];
+let serial = '';
+let stopped = false;
 let before: Record<string, string> = {};
 try {
   const first = await consoleWith([STREAM_QUESTION]);
   const state = findStreamAnswer(first[STREAM_QUESTION]);
   check('the board answers four questions on one line', state !== null, state?.streaming ? '' : JSON.stringify(answerOnly(STREAM_QUESTION, first[STREAM_QUESTION]).slice(0, 80)));
-  if (state === null) throw new StopHere('The page cannot tell if this board is busy, so nothing was changed.');
-  if (state.streaming) throw new StopHere('The board is streaming. Stop that in the program that started it, then try again. Nothing was changed.');
+  if (state === null) throw new StopHere('The page cannot tell if this board is busy, so nothing was changed. Is it the right port? Unplug the board and see which name goes away.');
+  if (state.streaming) throw new StopHere('The board is streaming. Stop that in the program that started it. If you ended this script early, restart the board. Then try again. Nothing was changed.');
   if (state.sdLogging && !options['allow-sd-off']) {
     throw new StopHere('SD logging is on. The page turns it off and leaves it off. Add --allow-sd-off to allow that. Nothing was changed.');
   }
@@ -103,9 +119,8 @@ try {
   const offered = (kind: 'analog' | 'digital'): number => session.available[kind].filter((reason) => reason === null).length;
   check('all inputs are offered', offered('analog') === 16 && offered('digital') === 16, `${offered('analog')} analog, ${offered('digital')} digital`);
 
-  link.onBytes = (chunk) => samples.push(Uint8Array.from(chunk));
-  const four = await record(session, { analog: 0xf, digital: 1 }, 1000);
-  link.onBytes = null;
+  serial = session.board.serial;
+  const four = await record(session, { analog: 0xf, digital: 1 }, 1000, link, (chunk) => samples.push(Uint8Array.from(chunk)));
   check('4 analog inputs and 1 digital line at 1,000 Hz', good(four), outcome(four));
   const readings = [...four.store.runs()].flatMap((run) => Array.from({ length: run.length }, (_, i) => four.setup.analog.map((_, c) => run.code(c, i))));
   for (const [c, { name, gain, offset }] of four.setup.analog.entries()) {
@@ -136,29 +151,42 @@ try {
   check('no SD card command but "off" was sent', [...link.sent, ...second.link.sent]
     .every((line) => line.split(';').every((unit) => !/STOR/i.test(unit) || /SD:ENAble( 0|\?)$/.test(unit))));
 } catch (error) {
-  if (error instanceof StopHere) console.log(`STOP  ${error.message}`);
+  const help = error instanceof StopHere ? error.message : advice(error);
+  if (help) console.log(`STOP  ${help}`);
   else check('no error', false, String(error));
-  process.exitCode = 1;
+  stopped = true;
   await open.session?.release();
 }
 
-if (Object.keys(before).length > 0) {
+const lost = open.session?.lostReason != null;
+if (Object.keys(before).length > 0 && !lost) {
   // The second connection found the settings of the first one, so they are put back here.
-  await sleep(300);
-  const now = await readSettings();
-  await consoleWith(settingNames.filter((name) => now[SETTINGS[name].query] !== before[SETTINGS[name].query])
-    .map((name) => SETTINGS[name].set(Number(before[SETTINGS[name].query]))));
-  const after = await readSettings();
-  const different = settingQueries.filter((query) => after[query] !== before[query]);
-  check('the board has the settings from before', different.length === 0, different.map((query) => `${query} ${before[query]} -> ${after[query]}`).join(', '));
+  try {
+    await sleep(300);
+    const now = await readSettings();
+    await consoleWith(settingNames.filter((name) => now[SETTINGS[name].query] !== before[SETTINGS[name].query])
+      .map((name) => SETTINGS[name].set(Number(before[SETTINGS[name].query]))));
+    const after = await readSettings();
+    const different = settingQueries.filter((query) => after[query] !== before[query]);
+    check('the board has the settings from before', different.length === 0, different.map((query) => `${query} ${before[query]} -> ${after[query]}`).join(', '));
+  } catch (error) {
+    check('the board has the settings from before', false, `${advice(error) ?? error} Restart the board.`);
+  }
+}
 
+if (Object.keys(before).length > 0) {
   const folder = new URL('results/', import.meta.url);
   const name = `board-${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}`;
   mkdirSync(folder, { recursive: true });
-  writeFileSync(new URL(`${name}.json`, folder), `${JSON.stringify({ seconds, results, settings: before }, null, 2)}\n`);
-  writeFileSync(new URL(`${name}-samples.bin`, folder), Buffer.concat(samples));
-  samples = [];
-  console.log(`\nSaved in bench/results/${name}.json and ${name}-samples.bin. They hold no serial number.`);
+  writeFileSync(new URL(`${name}.json`, folder), `${JSON.stringify({ seconds, stopped, results, settings: before }, null, 2)}\n`);
+  console.log(`\nSaved in bench/results/${name}.json`);
+  const bytes = Buffer.concat(samples);
+  if (serial !== '' && bytes.includes(serial)) check('the samples hold no serial number', false, 'they were not saved');
+  else if (bytes.length > 0) {
+    writeFileSync(new URL(`${name}-samples.bin`, folder), bytes);
+    console.log(`Saved in bench/results/${name}-samples.bin. Neither file holds the serial number.`);
+  }
 }
-if (results.some(({ passed }) => !passed)) process.exitCode = 1;
-console.log(`${results.filter(({ passed }) => passed).length} of ${results.length} checks passed.`);
+const passed = results.filter((one) => one.passed).length;
+if (stopped || passed < results.length) process.exitCode = 1;
+console.log(stopped ? 'The test did not run to its end.' : `${passed} of ${results.length} checks passed.`);
