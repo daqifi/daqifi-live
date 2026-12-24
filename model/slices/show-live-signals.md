@@ -21,7 +21,7 @@ Answer one question: what does the signal look like now, and what did it look li
 - INV-028 — Convert readings to volts with the range and calibration that the board reports.
 - INV-029 — Show every peak in the window, at every zoom.
 - INV-065 — Show each digital line as high or low. Show every change in the window, at every zoom.
-- INV-030 — Show missing samples as a gap in the line.
+- INV-030 — Show missing samples as a gap in the line, at every zoom.
 - INV-031 — Draw at 60 frames per second with 16 analog inputs and 16 digital lines on the slowest supported computer.
 
 ## Scenarios

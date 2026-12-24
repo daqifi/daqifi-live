@@ -33,7 +33,7 @@ The board sends samples until it is told to stop. The page keeps each one, or sa
 | The board sends 16 inputs at 4,921 Hz | Ten minutes pass | Keep every sample in order. Report none missing. |
 | The board sends its counter test pattern | The page checks each value | Find no wrong value. |
 | The page is blocked for five seconds | It reads again | Continue. Count the samples that the board dropped, if there are any. |
-| Bytes are lost in the middle of a sample | The next samples arrive | Lose only the damaged samples. Count one damaged part, and count the missing samples from the gap. |
+| Bytes are lost in the middle of a sample | The next samples arrive | Lose only the samples next to that place. Count one damaged part if the page can see the damage, and count the missing samples from the gap. |
 | The last message is cut off | The recording ends | Count one damaged part, although no later time stamp shows a gap. |
 | `AI0` and `DIO0` are chosen. The last message is whole and has no digital reading | The recording ends | Keep the volts of `AI0` and mark `DIO0` as missing. Count 0 missing, 0 damaged and 1 incomplete. |
 | The receive buffer of the browser overflows | The browser reports the overrun | Open the stream again, continue and count the loss. |
@@ -59,5 +59,6 @@ A recording without analog inputs sends the digital reading in a message of its 
 ## Stream contract
 
 Each sample is a `DaqifiOutMessage` in protobuf with its length in front. Take the message definition from the firmware and the rules for damaged data from Daqifi.Core.
+The stream has no checksum. If bytes are lost, one stored sample next to that place can hold a wrong value, and in rare cases no count shows it. USB checks its own data, so this needs a fault in the cable, the driver or the browser.
 Check the decoder against files written by Google.Protobuf. Compare it with the parser of Core when either one changes.
 The [evidence](../../docs/evidence.md) lists the rates that a real board has reached.

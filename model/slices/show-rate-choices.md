@@ -28,7 +28,7 @@ Answer one question: how fast can I sample these inputs?
 | Given | When | Then |
 | --- | --- | --- |
 | The board reports 4,921 Hz for 16 inputs | The person opens the list | Offer common rates below the limit, and the limit itself. |
-| Four inputs are chosen. The board reports 5,713 Hz with monitoring and 8,979 Hz without | The person chooses 6,000 Hz | Say that monitoring pauses above 5,713 Hz. |
+| Four inputs are chosen. The board reports 5,713 Hz with monitoring and 8,979 Hz without | The person chooses 8,979 Hz | Say that monitoring pauses above 5,713 Hz. |
 | `DIO0` and 1,000 Hz are chosen | The person looks at the rate | Say that a pulse shorter than 1 ms can be missed. |
 | The board reports no limit | The page asks for it | Offer no rate. Explain that the board did not answer. |
 

@@ -19,9 +19,10 @@ The experimenter disconnects the board, so that another program or person can us
 ## Invariants
 
 - INV-042 — Ask before a release, a restart or a closed page discards an unsaved recording of a real board.
-- INV-043 — Restore the settings that [connecting](connect-board.md) recorded, and read them back. INV-054 is the one exception.
+- INV-043 — Restore the settings that [connecting](connect-board.md) recorded, and read them back. INV-054 and INV-067 are the exceptions.
 - INV-044 — Release the port even if a setting was not restored. Name that setting.
 - INV-054 — Leave SD logging off. If it was on before, tell the person that it is off now.
+- INV-067 — Leave the stream target on USB, also if it was WiFi before.
 
 ## Scenarios
 
@@ -30,6 +31,7 @@ The experimenter disconnects the board, so that another program or person can us
 | A recording is not saved | The person disconnects | Ask first. If the person cancels, keep the board and the recording. |
 | The page changed the inputs, the digital port and the command echo | The person disconnects | Restore all three. |
 | SD logging was on before the page connected | The person disconnects | Leave it off and say so. The next USB stream of any program would otherwise write over the last recording. |
+| The stream target was WiFi before the page connected | The person disconnects | Leave it on USB. A program on WiFi and a program on USB can then both start a stream. |
 | The board does not answer | The person disconnects | Release the port and name the settings that may have changed. |
 | The page closes without a disconnect | The board is connected again later | Connect as usual. The earlier settings are lost. |
 
