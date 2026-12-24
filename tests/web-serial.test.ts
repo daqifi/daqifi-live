@@ -103,6 +103,15 @@ test('an overrun of the buffer does not end the connection', async () => {
   await transport.close();
 });
 
+test('INV-046: a board that is unplugged while the port opens is reported as unplugged', async () => {
+  const port = new Port();
+  port.setSignals = async () => {
+    port.readable = port.writable = null;
+  };
+  await assert.rejects(opened(port), { message: UNPLUGGED });
+  assert.equal(port.calls.at(-1), 'close');
+});
+
 test('INV-046: an unplugged board is reported once, whichever sign of it comes first', async () => {
   for (const order of ['event', 'read']) {
     const { port, closed } = await opened();

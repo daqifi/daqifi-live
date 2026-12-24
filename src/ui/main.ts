@@ -111,6 +111,7 @@ async function connect(): Promise<void> {
         allowStopOf = error.reason;
         continue;
       }
+      if (session) next.continue(session);
       session = next;
       return choose({ analog: next.analogFound });
     }
@@ -187,7 +188,7 @@ function radios<T extends string | number>(
 
 function buildControls(): void {
   radios('span', SPANS.map((span) => [span, `${span} s`] as const), time.view.span, (span) => {
-    time.view.span = span;
+    time.span = span;
   });
   radios<Scale>('scale', [['full', '0–5'], ['fit', 'Fit']], 'full', (scale) => {
     chart.scale = scale;
@@ -216,7 +217,10 @@ function buildControls(): void {
     session!.requestedHz = Number($<HTMLSelectElement>('rate').value);
     render();
   });
-  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : start())));
+  $('run').addEventListener('click', (event) => {
+    if (event.detail > 1) return; // the second half of a double click would end what the first one began
+    void act(() => (session!.phase === 'recording' || session!.phase === 'stopping' ? session!.stop() : start()));
+  });
   $('save').addEventListener('click', () => void act(async () => {
     if (await save(shown!)) toast(shown!.saved === 'yes' ? 'The recording is saved.' : 'The download started.');
   }));

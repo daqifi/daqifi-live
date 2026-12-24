@@ -72,8 +72,12 @@ export class WebSerialTransport implements Transport {
       await this.end(null);
       throw new RefusalError('no answer');
     }
+    if (!this.port.writable) { // unplugged in this moment
+      await this.end(null);
+      throw new TransportError(UNPLUGGED);
+    }
     this.events = events;
-    this.writer = this.port.writable!.getWriter();
+    this.writer = this.port.writable.getWriter();
     this.reading = this.read(events);
   }
 

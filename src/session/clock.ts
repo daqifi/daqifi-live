@@ -5,18 +5,27 @@
  * The board stamps sample N at exactly `first + N x period`, so a longer step is a loss and nothing else.
  * Firmware before 3.8.0 is not `exact`: each stamp can be some microseconds late.
  * After a gap the counter can have wrapped more than once, for example while the computer slept. The clock of
- * the computer (`now`, in milliseconds) then tells how often.
+ * the computer (`now`, in milliseconds) then tells how often. The step since the last sample is no help there:
+ * after a pause of the page, the old samples that waited arrive at the same moment as the first new one.
  */
 export class SampleClock {
   /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
   private static readonly LATE = 25e-6;
+  private static readonly MINUTE = 60_000;
   private readonly tickHz: number;
   /** The period that was asked for. The board rounds it up to whole cycles of its timer. */
   private readonly requested: number;
   private readonly exact: boolean;
   private period = 0;
   private previous = 0;
-  private previousAt = 0;
+  /**
+   * When the first sample was taken by the clock of the computer: the smallest difference between its time and ours.
+   * It is taken anew each minute, because the two clocks drift and a person can set one. The minute before still
+   * counts, so that samples that waited do not spoil it.
+   */
+  private origin = Infinity;
+  private originBefore = Infinity;
+  private originSince = -Infinity;
   private elapsed = 0;
   private started = false;
   private gaps = 0;
@@ -65,12 +74,13 @@ export class SampleClock {
     const step = this.started ? this.step(ticks, now) : 0;
     const unsure = ticks === 1 || this.previous === 1; // one of them can be a 0, and the step is then one tick off
     this.previous = ticks;
-    this.previousAt = now;
     if (!this.started) {
       this.started = true;
+      this.compareClocks(now);
       return 0;
     }
     this.elapsed += step;
+    this.compareClocks(now);
     this.periods += this.lost(step) + 1;
     if (step > 1.5 * this.requested) {
       if (this.period === 0) this.earlyGaps.push(step);
@@ -83,6 +93,15 @@ export class SampleClock {
     return this.elapsed / this.tickHz;
   }
 
+  private compareClocks(now: number): void {
+    if (Math.abs(now - this.originSince) > SampleClock.MINUTE) {
+      this.originBefore = this.origin;
+      this.origin = Infinity;
+      this.originSince = now;
+    }
+    this.origin = Math.min(this.origin, now - (this.elapsed / this.tickHz) * 1000);
+  }
+
   /** The board sends 1 for a stamp of 0. */
   private stampOf(ticks: number): number {
     return ticks === 1 && this.period !== 0 && (-this.previous >>> 0) % this.period === 0 ? 0 : ticks;
@@ -91,7 +110,8 @@ export class SampleClock {
   private step(ticks: number, now: number): number {
     const step = (ticks - this.previous) >>> 0;
     if (step <= 1.5 * this.requested) return step; // no gap, whatever the clock of the computer says
-    const wraps = Math.round((((now - this.previousAt) / 1000) * this.tickHz - step) / 2 ** 32);
+    const sinceFirst = ((now - Math.min(this.origin, this.originBefore)) / 1000) * this.tickHz;
+    const wraps = Math.round((sinceFirst - this.elapsed - step) / 2 ** 32);
     return step + Math.max(0, wraps) * 2 ** 32;
   }
 
