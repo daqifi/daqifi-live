@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BoardStatus } from '../src/protocol/status.ts';
 import { MEMORY_FULL, Recording } from '../src/session/recording.ts';
+import { type Refusal, RefusalError } from '../src/session/refusal.ts';
 import type { Session } from '../src/session/session.ts';
-import { boardText, duration, endText, facts, lossText, notes, period, rateChoices, unavailableText } from '../src/ui/text.ts';
+import { boardText, duration, endText, facts, lossText, notes, period, rateChoices, refusalText, unavailableText } from '../src/ui/text.ts';
 
 const recording = (change: Partial<Record<'damaged' | 'incomplete' | 'boardDropped' | 'discardedAtStop' | 'late', number>> & { missing?: number } = {}): Recording => {
   const made = new Recording({
@@ -128,6 +129,21 @@ test('INV-059: the reasons are grouped', () => {
   assert.deepEqual(unavailableText('DIO', [null, 'set as an output', null, 'set as an output', 'in use on the board']),
     ['DIO1, DIO3: set as an output', 'DIO4: in use on the board']);
   assert.deepEqual(unavailableText('DIO', ['x', 'x']), ['All DIO: x']);
+});
+
+test('INV-012: each refusal has one question or one step, and only a running stream can be stopped', () => {
+  const reasons: Refusal[] = [
+    'recording to SD card', 'streaming over WiFi', 'stream in progress', 'another model', 'firmware too old', 'SD logging still on',
+    'port in use', 'no answer', 'blocked by a setting',
+  ];
+  const texts = reasons.map((reason) => refusalText(new RefusalError(reason, 'Nyquist 3')));
+  assert.equal(new Set(texts.map(({ title }) => title)).size, reasons.length);
+  for (const [i, { answers }] of texts.entries()) {
+    const { canStop } = new RefusalError(reasons[i]);
+    assert.deepEqual([canStop, answers.length, answers[0]], [i < 3, i < 3 ? 2 : 1, i < 3 ? 'Leave it alone' : 'Close'], reasons[i]);
+  }
+  // The person who can change the setting needs these numbers.
+  assert.match(texts[8].text, /https:\/\/live\.daqifi\.com to use USB vendor 1240 and product 63380/);
 });
 
 test('durations', () => {

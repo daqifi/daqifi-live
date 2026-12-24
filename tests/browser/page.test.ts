@@ -492,6 +492,39 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForSelector('#connect:enabled');
   });
 
+  void t.test('INV-009, INV-012: a stream over WiFi stops only with permission', async (t) => {
+    const page = await openWithBoard(t, { stream: 'wifi' });
+    await page.click('#connect');
+    assert.deepEqual(await dialog(page), { title: 'This board is streaming over WiFi', answers: ['Leave it alone', 'Stop the stream and connect'] });
+    await page.keyboard.press('Escape'); // the same as the first answer
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual(await onBoard(page, (port) => [port.board.streaming, port.isOpen]), [true, false]);
+    await page.click('#connect');
+    await dialog(page);
+    await answer(page, 'Stop the stream and connect');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await onBoard(page, (port) => port.board.streaming), false);
+  });
+
+  void t.test('INV-017, INV-022, INV-059: a new choice lowers the rate, and leaves the recording on the screen as it is', async (t) => {
+    const page = await openWithBoard(t, { outputs: 1 << 3, owned: 1 << 7 });
+    await connect(page);
+    assert.equal(await page.locator('#demo').isVisible(), false);
+    assert.deepEqual(await page.locator('#digital input:disabled').count(), 2);
+    assert.equal(await page.locator('#digital input').nth(3).isDisabled(), true);
+    assert.deepEqual(await page.locator('#reasons li').allInnerTexts(), ['DIO3: set as an output', 'DIO7: in use on the board']);
+    const fastest = (await page.locator('#rate option').last().getAttribute('value'))!;
+    await page.selectOption('#rate', fastest);
+    await page.click('#run');
+    await recorded(page, 500);
+    await stop(page);
+    const [names, before] = [await page.locator('#gutter b').allInnerTexts(), await facts(page)];
+    await page.click('[aria-label="All analog inputs"]');
+    await highestRate(page, '4,921 Hz (maximum)');
+    assert.deepEqual([Number(fastest) > 4921, await page.locator('#rate').inputValue()], [true, '4921']);
+    assert.deepEqual([await page.locator('#gutter b').allInnerTexts(), await facts(page)], [names, before]);
+  });
+
   void t.test('INV-012, INV-013: each refusal has its own text, and a closed prompt has none', async (t) => {
     for (const [setup, title, link] of [
       [{ prompt: 'blocked' }, 'A setting of this browser blocks USB devices', /^https:\/\/chromeenterprise\.google\//],
