@@ -474,8 +474,9 @@ export class Session {
       this.target = null;
     });
     this.mayStillStream = !stopped;
-    const { dropped, discarded } = stopped ? await this.readBoardLoss(recording) : { dropped: null, discarded: null };
+    const { dropped, discarded, due } = stopped ? await this.readBoardCounts(recording) : NO_COUNTS;
     recording.boardDropped = dropped;
+    recording.compare(due);
     // A full memory ends the recording before the board stops, so that rest is not a part of it.
     if (!recording.memoryFull) recording.discardedAtStop = discarded;
     if (stopped && recording.setup.monitoringPaused) await this.resumeMonitoring();
@@ -508,10 +509,9 @@ export class Session {
   }
 
   /** The board's own counts for the last stream. Null for a count that did not arrive as a number: it is not zero. */
-  private async readBoardLoss(recording: Recording): Promise<{ dropped: number | null; discarded: number | null }> {
-    const { setup } = recording;
+  private async readBoardCounts({ setup }: Recording): Promise<BoardCounts> {
     this.lines = [];
-    if (!(await this.trySend(Scpi.streamStats))) return { dropped: null, discarded: null };
+    if (!(await this.trySend(Scpi.streamStats))) return NO_COUNTS;
     // The lines come in one burst, so quiet means that all of them are here.
     await this.until(() => parseStats(this.lines).QueueDroppedSamples !== undefined, REPLY_MS);
     await this.untilQuiet(REPLY_MS);
@@ -519,12 +519,12 @@ export class Session {
       QueueDroppedSamples: queue, DioDroppedSamples: digital = setup.digital.length === 0 ? 0 : undefined,
       StopDiscardedSamples: analogTail, StopDiscardedDioSamples: digitalTail, TotalSamplesStreamed: taken,
     }: Record<string, number | undefined> = parseStats(this.lines);
-    // The board counts one sample for each tick, also when only digital lines are on. It sends each in one message.
-    if (taken !== undefined && analogTail !== undefined && queue !== undefined) recording.compare(taken - analogTail, queue);
     return {
       dropped: queue === undefined || digital === undefined ? null : queue + digital,
       // The analog and the digital part of one sample have a count each. Older firmware has neither.
       discarded: analogTail === undefined || digitalTail === undefined ? null : Math.max(analogTail, digitalTail),
+      // One for each tick, also when only digital lines are on. The board sends each in one message.
+      due: taken === undefined || queue === undefined || analogTail === undefined ? null : taken + queue - analogTail,
     };
   }
 
@@ -562,7 +562,7 @@ export class Session {
     this.lostReason = reason;
     this.decoder.finish();
     this.target?.end(reason ?? STOPPED);
-    if (this.target) this.target.boardDropped = this.target.discardedAtStop = null;
+    if (this.target) this.target.boardDropped = this.target.discardedAtStop = this.target.lostAtEnds = null;
     this.target = null;
     this.wake?.();
     this.options.onClosed?.(reason);
@@ -674,6 +674,14 @@ export class Session {
   }
 }
 
+/** What the board counted in its last stream. Null = it did not say. */
+interface BoardCounts {
+  dropped: number | null;
+  discarded: number | null;
+  /** The samples that the page must have, or must miss. */
+  due: number | null;
+}
+const NO_COUNTS: BoardCounts = { dropped: null, discarded: null, due: null };
 const LOST = 'The connection to the board was lost.';
 const isNumber = (line: string): boolean => /^-?\d+$/.test(line);
 const isFlag = (line: string): boolean => line === '0' || line === '1';
