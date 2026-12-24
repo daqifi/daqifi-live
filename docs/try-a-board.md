@@ -1,6 +1,6 @@
 # Try a real board
 
-**This code has not run with a real board yet.** You make the first try. It takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
+**Part 1 has passed with one real board. Nobody has done part 2 yet**, so you make the first try of it. It takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
 
 **Your board and its SD card are safe.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
 
