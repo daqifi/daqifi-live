@@ -405,6 +405,34 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.equal(session.recording!.endReason, STOPPED);
   });
 
+  it('INV-032, INV-035: samples that are lost at the start or at the end leave no gap, and the page still finds them', async () => {
+    for (const where of ['start', 'end'] as const) {
+      const { session, board } = await connect();
+      await session.choose(where === 'start' ? { analog: 0b1, digital: 0 } : { analog: 0, digital: 0b1 });
+      session.requestedHz = 100; // each read then has whole samples, and the loss leaves no part of one
+      const read = board.read.bind(board);
+      let away = false;
+      board.read = (max) => {
+        const bytes = read(max);
+        return away || (where === 'start' && board.streaming && board.takenSamples <= 5) ? new Uint8Array(0) : bytes;
+      };
+      await session.start();
+      await sleep(100);
+      if (where === 'end') {
+        away = true;
+        await sleep(100);
+        board.receive(new TextEncoder().encode('SYSTem:StopStreamData\r\n'));
+        await sleep(20);
+        away = false;
+      }
+      await session.stop();
+      const { missing, damaged, boardDropped, discardedAtStop, samples, lostAtEnds, nothingLost } = session.recording!;
+      assert.deepEqual([missing, damaged, boardDropped, discardedAtStop], [0, 0, 0, 0], where);
+      assert.ok(board.takenSamples - samples >= 5, where);
+      assert.deepEqual([lostAtEnds, nothingLost], [board.takenSamples - samples, false], where);
+    }
+  });
+
   it('INV-035: the count of the board is kept beside the count of the page', async () => {
     const { session, board } = await connect();
     await session.choose({ analog: all, digital: 0 });

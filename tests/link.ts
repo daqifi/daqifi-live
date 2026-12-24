@@ -27,8 +27,9 @@ export class TestLink implements Transport {
   private pumpedAt = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(state: BoardState = {}, kind: 'usb' | 'simulated' = 'usb') {
-    this.board = new SimulatedBoard(state);
+  /** With a board that exists already, this is a second connection to it. */
+  constructor(board: BoardState | SimulatedBoard = {}, kind: 'usb' | 'simulated' = 'usb') {
+    this.board = board instanceof SimulatedBoard ? board : new SimulatedBoard(board);
     this.kind = kind;
   }
 
