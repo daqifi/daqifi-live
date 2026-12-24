@@ -38,6 +38,7 @@ These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac
 - All 13 checks passed. The board was asked for its settings before and after, and they were the same.
 - The board answers the question about its stream between the samples, also at the highest rate. The page asks it before each stop.
 - A first run passed 11 of 13 checks. The board had discarded 1 sample in one recording and 25 in another at the stop. The page counted them right, and the script took them for a loss. At a stop, the board throws away what still waits in its queue. The most was 148 samples, or 9 ms.
+- After these runs, the page got a last question right before each start, and it now reads back each change of the monitoring. No real board has answered that question yet.
 - Not a part of these runs: a wire on an input, a pulled cable, and a computer that sleeps. [Try a real board](try-a-board.md) has those steps.
 
 ## Connecting a board, with the simulated board only
@@ -68,6 +69,18 @@ On 2026-12-24, every command that the page sends was compared with the source of
 - Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds, and the page accepts about 25.
 
 A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that, and gives no sign that tells the two cases apart. The page leaves the target on USB, which means "the connection that the start comes from". A program on WiFi can then still start a stream over WiFi.
+
+## Another program between the check and the start
+
+Right before each start, the page asks in one line if the board streams, and for its target, SD logging, format, monitoring and inputs. It starts nothing if an answer is missing or not the expected one. Before that, it asks again for each chosen digital line.
+
+**A gap of some milliseconds stays.** Firmware 3.10.0 runs the commands from USB and from WiFi in two tasks, and it has no command that checks and starts in one step. A program that sends a command over WiFi exactly between the last answer and the start can still do this:
+
+- Turn SD logging on. The stream then writes over the last recording on the card.
+- Choose other inputs. Their values then get the names of the inputs on the page.
+- Take a digital line for a counter, or make it an output. The recording then has `0` for it.
+
+The page cannot see this. So no other program may use the board while the page does.
 
 ## Visits with random faults, with the simulated board only
 

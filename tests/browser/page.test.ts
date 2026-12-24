@@ -23,6 +23,22 @@ before(async () => {
 after(() => browser.close());
 
 type Page = playwright.Page;
+
+/** Safari on a Mac steps over buttons with Tab, unless a setting says otherwise. Option-Tab reaches them there. */
+async function keyToNextControl(): Promise<'Tab' | 'Alt+Tab'> {
+  const page = await browser.newPage();
+  try {
+    for (const key of ['Tab', 'Alt+Tab'] as const) {
+      await page.setContent('<input id="first"><button id="second">A button</button>');
+      await page.locator('#first').focus();
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement?.id) === 'second') return key;
+    }
+  } finally {
+    await page.close();
+  }
+  return assert.fail('No key reaches a button in this browser.');
+}
 /** The page area of a browser window on a screen of 1366 x 768. */
 const LAPTOP = { width: 1366, height: 657 };
 
@@ -641,8 +657,10 @@ test('the page', { concurrency }, async (t) => {
   });
 
   void t.test('a person who uses only the keyboard connects, records, reads values, saves and disconnects', async (t) => {
+    const next = await keyToNextControl();
+    if (engine !== 'webkit') assert.equal(next, 'Tab');
     const page = await openWithBoard(t);
-    /** Goes on with Tab until the control with this name has the focus. */
+    /** Goes on with that key until the control with this name has the focus. */
     const tabTo = async (name: string): Promise<void> => {
       for (let i = 0; i < 60; i++) {
         const now = await page.evaluate(() => {
@@ -650,9 +668,9 @@ test('the page', { concurrency }, async (t) => {
           return active?.getAttribute('aria-label') ?? (active?.closest('label') ?? active)?.textContent ?? '';
         });
         if (now.startsWith(name)) return;
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(next);
       }
-      assert.fail(`Tab does not reach ${name}`);
+      assert.fail(`${next} does not reach ${name}`);
     };
     const focus = (): Promise<string> => page.evaluate(() => document.activeElement!.id);
     await tabTo('Connect a board');
@@ -665,7 +683,7 @@ test('the page', { concurrency }, async (t) => {
     await tabTo('DIO0');
     await page.keyboard.press('Space');
     await highestRate(page, /Hz/);
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(next === 'Tab' ? 'Shift+Tab' : 'Alt+Shift+Tab');
     await page.locator('#run').focus();
     await page.keyboard.press('Enter');
     await recorded(page, 500);
@@ -685,7 +703,7 @@ test('the page', { concurrency }, async (t) => {
     await tabTo('Disconnect');
     await page.keyboard.press('Enter');
     await dialog(page); // the browser does not say what became of the download
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(next);
     await page.keyboard.press('Enter');
     await page.waitForSelector('#connect:enabled');
     await page.waitForFunction(() => document.activeElement?.id === 'connect');
