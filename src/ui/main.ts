@@ -245,8 +245,30 @@ function buildControls(): void {
 
 let stopBackdrop: (() => void) | null = null;
 
+/** What had the keyboard focus last, unless the person left it. */
+let focused: Element | null = null;
+const usable = (target: Element | null): target is HTMLElement =>
+  target !== null && target !== document.body && !target.matches(':disabled') && target.getClientRects().length > 0;
+document.addEventListener('focusin', (event) => {
+  focused = event.target as Element;
+});
+document.addEventListener('focusout', (event) => {
+  if (usable(event.target as Element)) focused = null;
+});
+
+/** A button that is disabled or goes away loses the focus. Without this, the next Tab would start at the top of the page. */
+function keepFocus(): void {
+  if (busy || focused === null || usable(document.activeElement)) return;
+  [focused, ...['run', 'again', 'connect', 'demo', 'leave'].map($)].find(usable)?.focus({ preventScroll: true });
+}
+
 /** Shows the state of the session. It runs after each change, and not for each sample. */
 function render(): void {
+  renderState();
+  keepFocus();
+}
+
+function renderState(): void {
   // The start page stays until the board has told what it is.
   const open = session !== null && session.available.digital.length > 0;
   $('welcome').hidden = open;
@@ -317,7 +339,9 @@ function show(recording: Recording): void {
     const row = element('div', kind);
     const text = element('span', 'label', label);
     text.title = label;
-    row.append(element('b', '', name), text, element('output', '', '–'));
+    const value = element('output', '', '–');
+    value.setAttribute('aria-live', 'off'); // a screen reader would read every change of every input
+    row.append(element('b', '', name), text, value);
     return row;
   };
   const { analog, digital } = recording.setup;
@@ -330,10 +354,8 @@ function show(recording: Recording): void {
 
 function renderFacts(): void {
   setText($('note'), notes(session!).join(' '));
-  if (!shown) {
-    $('ended').hidden = true;
-    return $('facts').replaceChildren();
-  }
+  setText($('ended'), shown ? endText(shown) : ''); // never hidden, or a screen reader would miss the first text
+  if (!shown) return $('facts').replaceChildren();
   const items = facts(shown);
   const list = $('facts');
   if (list.childElementCount !== items.length) {
@@ -349,8 +371,6 @@ function renderFacts(): void {
     setText(item.firstElementChild!, name);
     setText(item.lastElementChild!, value);
   }
-  setText($('ended'), endText(shown));
-  $('ended').hidden = endText(shown) === '';
 }
 
 /** A screen reader repeats a text that is written again, also when it is the same. */

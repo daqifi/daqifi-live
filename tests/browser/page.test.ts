@@ -525,6 +525,95 @@ test('the page', { concurrency }, async (t) => {
     assert.deepEqual([await page.locator('#gutter b').allInnerTexts(), await facts(page)], [names, before]);
   });
 
+  void t.test('a person who uses only the keyboard connects, records, reads values, saves and disconnects', async (t) => {
+    const page = await openWithBoard(t);
+    /** Goes on with Tab until the control with this name has the focus. */
+    const tabTo = async (name: string): Promise<void> => {
+      for (let i = 0; i < 60; i++) {
+        const now = await page.evaluate(() => {
+          const { activeElement: active } = document;
+          return active?.getAttribute('aria-label') ?? (active?.closest('label') ?? active)?.textContent ?? '';
+        });
+        if (now.startsWith(name)) return;
+        await page.keyboard.press('Tab');
+      }
+      assert.fail(`Tab does not reach ${name}`);
+    };
+    const focus = (): Promise<string> => page.evaluate(() => document.activeElement!.id);
+    await tabTo('Connect a board');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#run:visible');
+    await page.waitForFunction(() => document.activeElement?.id === 'run'); // and not the top of the page
+    await highestRate(page, /Hz/);
+    await tabTo('AI1');
+    await page.keyboard.press('Space');
+    await tabTo('DIO0');
+    await page.keyboard.press('Space');
+    await highestRate(page, /Hz/);
+    await page.keyboard.press('Shift+Tab');
+    await page.locator('#run').focus();
+    await page.keyboard.press('Enter');
+    await recorded(page, 500);
+    assert.equal(await focus(), 'run');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#save:enabled');
+    assert.equal(await focus(), 'run');
+    await tabTo('Signals.');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /^[\d.]+ seconds\. AI0 [\d.]+ volts, AI1 [\d.]+ volts, DIO0 (High|Low)\.$/.test(document.querySelector('#reading')!.textContent!));
+    await tabTo('Save CSV');
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    await download;
+    await page.waitForSelector('#save:enabled');
+    await page.waitForFunction(() => document.activeElement?.id === 'save');
+    await tabTo('Disconnect');
+    await page.keyboard.press('Enter');
+    await dialog(page); // the browser does not say what became of the download
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#connect:enabled');
+    await page.waitForFunction(() => document.activeElement?.id === 'connect');
+  });
+
+  void t.test('a screen reader gets a name for each control, and is not flooded by the values', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 100);
+    for (const [role, name] of [
+      ['button', 'Stop'], ['button', 'Save CSV'], ['button', 'Leave demo'], ['combobox', 'Rate'], ['radiogroup', 'Window'], ['radiogroup', 'Volts'],
+      ['radio', '10 s'], ['radio', 'Fit'], ['checkbox', 'AI0'], ['checkbox', 'DIO15'], ['button', 'All analog inputs'], ['button', 'No digital inputs'],
+      ['group', 'Inputs'], ['toolbar', 'Recording'], ['application', /^Signals\. The left and right arrow keys/],
+    ] as const) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `${role} ${name}`);
+    assert.equal(await page.locator('output:not([aria-live="off"])').count(), 0);
+    // These speak by themselves, so nothing in them may change while a recording runs.
+    await page.evaluate(() => {
+      const spoken = document.querySelectorAll('[role="status"], [role="alert"], [aria-live="polite"]');
+      Object.assign(window, { changes: 0 });
+      const observer = new MutationObserver((found) => void ((window as unknown as { changes: number }).changes += found.length));
+      for (const one of spoken) observer.observe(one, { childList: true, characterData: true, subtree: true });
+    });
+    await recorded(page, 2500);
+    assert.equal(await page.evaluate('changes'), 0);
+    await stop(page);
+    assert.ok(await page.evaluate<number>('changes') > 0); // the notes come back
+  });
+
+  void t.test('a window of 320 pixels, as with a zoom of 400 %, shows everything without a sideways scroll', async (t) => {
+    const page = await openWithBoard(t, { outputs: 1 << 3 }, { viewport: { width: 320, height: 256 } });
+    const tooWide = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter((one) => one.getClientRects().length > 0 && !one.closest('.hidden, svg') && one.getBoundingClientRect().right > innerWidth + 1)
+      .map((one) => `${one.tagName}#${one.id}.${one.className} ${Math.round(one.getBoundingClientRect().right)}`));
+    assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
+    await stop(page);
+    await page.click('#leave');
+    await dialog(page);
+    assert.deepEqual(await tooWide(), []);
+  });
+
   void t.test('INV-012, INV-013: each refusal has its own text, and a closed prompt has none', async (t) => {
     for (const [setup, title, link] of [
       [{ prompt: 'blocked' }, 'A setting of this browser blocks USB devices', /^https:\/\/chromeenterprise\.google\//],

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>DAQiFi Live</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6fa8'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='white' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a6da6'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='white' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- style -->
 </head>
 <body>
@@ -49,19 +49,19 @@
       <div class="chart" id="chart">
         <div class="strips" id="strips">
           <div class="gutter" id="gutter"></div>
-          <canvas id="plot" tabindex="0" role="img" aria-label="Signals. The left and right arrow keys move the reading line. With Shift, they move through the recording."></canvas>
+          <canvas id="plot" tabindex="0" role="application" aria-label="Signals. The left and right arrow keys move the reading line. With Shift, they move through the recording."></canvas>
         </div>
         <span class="axis-start"></span><canvas id="axis" aria-hidden="true"></canvas>
         <p class="empty" id="empty">Choose the inputs and a rate, then press Start.</p>
       </div>
     </div>
     <footer class="footer">
-      <p class="ended" id="ended" role="status" hidden></p>
+      <p class="ended" id="ended" role="status"></p>
       <dl class="facts" id="facts"></dl>
     </footer>
     <p class="hidden" id="reading" aria-live="polite"></p>
   </main>
-  <dialog id="dialog" aria-labelledby="dialog-title">
+  <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
     <h2 id="dialog-title"></h2>
     <p id="dialog-text"></p>
     <a id="dialog-link" target="_blank" rel="noreferrer"></a>
