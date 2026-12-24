@@ -455,17 +455,17 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
 
   it('INV-032, INV-035: samples that the board had taken and discarded at the stop are reported', async () => {
     for (const digital of [0, 0b1]) {
-      const { session, board } = await connect();
+      const { session, link, board } = await connect();
       await session.choose({ analog: all, digital });
       session.requestedHz = 4921;
       await session.start();
       await sleep(100);
-      Object.defineProperty(board, 'available', { configurable: true, value: 0 }); // nobody reads, up to the stop
-      await sleep(365);
-      const stopped = session.stop();
-      await sleep(20);
-      Reflect.deleteProperty(board, 'available');
-      await stopped;
+      link.before(/StopStreamData/, async () => {
+        Object.defineProperty(board, 'available', { configurable: true, value: 0 }); // nobody reads, up to the stop
+        await sleep(365);
+        setTimeout(() => Reflect.deleteProperty(board, 'available'), 20);
+      });
+      await session.stop();
       const { samples, missing, nothingLost } = session.recording!;
       const discardedAtStop = session.recording!.discardedAtStop!;
       assert.ok(discardedAtStop > 50, `${discardedAtStop}`);
@@ -560,7 +560,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
   it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
     const { session, link } = await connect();
     await session.choose({ analog: 1, digital: 0 });
-    link.stuck = /StartStreamData|StopStreamData/;
+    link.before(/StartStreamData/, () => { link.stuck = true; });
     await assert.rejects(session.start(), /did not confirm the stop/);
     assert.deepEqual([session.recording, session.phase, session.mayStillStream], [null, 'idle', true]);
     await session.stop();

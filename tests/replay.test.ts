@@ -65,7 +65,7 @@ function samples(from: number, count: number): Uint8Array {
 const START = 'SYSTem:StartStreamData 1000';
 const STATS = 'TotalSamplesStreamed=100\r\nStopDiscardedSamples=0\r\nStopDiscardedDioSamples=0\r\nQueueDroppedSamples=0\r\nDioDroppedSamples=0';
 const stop = (stats: string): Step[] =>
-  [{ page: 'SYSTem:StopStreamData', board: '' }, plain('SYSTem:StreamData?', '0'), plain('SYSTem:STReam:STATS?', stats)];
+  [plain(QUESTION, '1;0;0;-1'), { page: 'SYSTem:StopStreamData', board: '' }, plain('SYSTem:StreamData?', '0'), plain('SYSTem:STReam:STATS?', stats)];
 
 const sessionOn = (port: ScriptedPort): Session => new Session(new WebSerialTransport(port), { limitBytes: 2 ** 20 });
 async function chosen(port: ScriptedPort): Promise<Session> {

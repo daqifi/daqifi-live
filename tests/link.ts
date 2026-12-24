@@ -41,8 +41,19 @@ export class TestLink implements Transport {
     this.timer = setInterval(() => this.pump(), 2);
   }
 
+  /** Runs `action` once, right before the page sends such a command. */
+  before(command: RegExp, action: () => unknown): void {
+    this.first = { command, action };
+  }
+  private first: { command: RegExp; action: () => unknown } | null = null;
+
   async write(data: Uint8Array): Promise<void> {
     const text = new TextDecoder().decode(data);
+    if (this.first?.command.test(text)) {
+      const { action } = this.first;
+      this.first = null;
+      await action();
+    }
     if (this.stuck === true || (this.stuck && this.stuck.test(text))) return new Promise(() => {});
     const commands = text.split('\r\n').filter((line) => line !== '');
     this.sent.push(...commands);
