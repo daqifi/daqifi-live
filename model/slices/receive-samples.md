@@ -2,13 +2,7 @@
 schemaVersion: 1
 pattern: translation
 swimlane: Board stream → Recording
-status: ready-to-implement
-ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:9a20544ca2f09099c31690c442fdd7584a2516dadcbdb509fcd4d388b113669a
-ratifiedSections: (preamble)=d2c44d8864196747; Digital readings=af9fbc6a097d54ba; Invariants=0a01ed24b3dbdf20; Loss counts=447e53668d952ce0; Scenarios=bcccdb08fda3a2fb; Stream contract=0a45ad6ee0d46423
-reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+status: draft
 version: 1
 ---
 
@@ -34,7 +28,8 @@ The board sends samples until it is told to stop. The page keeps each one, or sa
 | The board sends its counter test pattern | The page checks each value | Find no wrong value. |
 | The page is blocked for five seconds | It reads again | Continue. Count the samples that the board dropped, if there are any. |
 | Bytes are lost in the middle of a sample | The next samples arrive | Lose only the damaged samples. Count one damaged part, and count the missing samples from the gap. |
-| The last sample is damaged or incomplete | The recording ends | Count one damaged part, although no later time stamp shows a gap. |
+| The last message is cut off | The recording ends | Count one damaged part, although no later time stamp shows a gap. |
+| `AI0` and `DIO0` are chosen. The last message is whole and has no digital reading | The recording ends | Keep the volts of `AI0` and mark `DIO0` as missing. Count 0 missing, 0 damaged and 1 incomplete. |
 | The receive buffer of the browser overflows | The browser reports the overrun | Open the stream again, continue and count the loss. |
 | An analog input is absent from one sample | The page stores that sample | Mark the value as missing, keep the other inputs and count one incomplete sample. |
 | The digital reading is absent from one sample | The page stores that sample | Mark each chosen line as missing. Do not show it as low. Count one incomplete sample. |
