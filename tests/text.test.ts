@@ -6,7 +6,7 @@ import { type Refusal, RefusalError } from '../src/session/refusal.ts';
 import type { Session } from '../src/session/session.ts';
 import { boardText, duration, endText, facts, lossText, notes, period, rateChoices, refusalText, unavailableText } from '../src/ui/text.ts';
 
-const recording = (change: Partial<Record<'damaged' | 'incomplete' | 'boardDropped' | 'discardedAtStop' | 'late', number>> & { missing?: number } = {}): Recording => {
+const recording = (change: Partial<Record<'damaged' | 'incomplete' | 'boardDropped' | 'discardedAtStop' | 'lostAtEnds' | 'late', number>> & { missing?: number } = {}): Recording => {
   const made = new Recording({
     analog: [], digital: [{ name: 'DIO0', channel: 0, label: '' }], requestedHz: 1000, timestampHz: 42_000_000, adcCodes: 4096,
     monitoringPaused: false, firmware: '3.10.0', simulated: false, limitBytes: 1e6,
@@ -66,6 +66,10 @@ test('INV-032: samples that the board discarded at the stop are named, and the p
   const made = recording({ boardDropped: 0, discardedAtStop: 176 });
   assert.equal(lossText(made), '0 missing · 176 discarded at the stop');
   assert.equal(facts(made).find(({ name }) => name === 'Lost')!.state, 'warn');
+});
+
+test('INV-032: samples that never arrived, at the start or at the end, are named', () => {
+  assert.equal(lossText(recording({ boardDropped: 0, lostAtEnds: 14 })), '0 missing · 14 lost at the start or the end');
 });
 
 test('INV-032: the count of the board can be unknown, beside the counts of the page', () => {

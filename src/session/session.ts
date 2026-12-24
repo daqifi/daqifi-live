@@ -508,7 +508,8 @@ export class Session {
   }
 
   /** The board's own counts for the last stream. Null for a count that did not arrive as a number: it is not zero. */
-  private async readBoardLoss({ setup }: Recording): Promise<{ dropped: number | null; discarded: number | null }> {
+  private async readBoardLoss(recording: Recording): Promise<{ dropped: number | null; discarded: number | null }> {
+    const { setup } = recording;
     this.lines = [];
     if (!(await this.trySend(Scpi.streamStats))) return { dropped: null, discarded: null };
     // The lines come in one burst, so quiet means that all of them are here.
@@ -516,8 +517,10 @@ export class Session {
     await this.untilQuiet(REPLY_MS);
     const {
       QueueDroppedSamples: queue, DioDroppedSamples: digital = setup.digital.length === 0 ? 0 : undefined,
-      StopDiscardedSamples: analogTail, StopDiscardedDioSamples: digitalTail,
+      StopDiscardedSamples: analogTail, StopDiscardedDioSamples: digitalTail, TotalSamplesStreamed: taken,
     }: Record<string, number | undefined> = parseStats(this.lines);
+    // The board counts one sample for each tick, also when only digital lines are on. It sends each in one message.
+    if (taken !== undefined && analogTail !== undefined && queue !== undefined) recording.compare(taken - analogTail, queue);
     return {
       dropped: queue === undefined || digital === undefined ? null : queue + digital,
       // The analog and the digital part of one sample have a count each. Older firmware has neither.

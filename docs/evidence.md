@@ -50,6 +50,15 @@ On 2026-12-24, every command that the page sends was compared with the source of
 
 A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that, and gives no sign that tells the two cases apart. The page leaves the target on USB, which means "the connection that the start comes from". A program on WiFi can then still start a stream over WiFi.
 
+## Visits with random faults, with the simulated board only
+
+On 2026-12-24, a program made visits to simulated boards with random settings, firmware and delays. Up to 30% of the commands were lost, bytes were lost, boards got stuck, and boards were unplugged. In each visit, every step must end, the port must be released, each setting must be back or named, and "nothing lost" must be true.
+
+- It found one error of the page. Bytes that are lost before the first sample or after the last one leave no gap, and the page said that nothing was lost. The board counts the samples that it took and the ones that it discarded at the stop, so the page now compares them. In the firmware source, the difference is the number of samples that a computer must have.
+- After that, 600 of 600 visits were right. In 253 of them the board did not connect, mostly because its replies were lost.
+- Firmware before 3.10.0 does not count the discarded samples. The page cannot compare then, and says that the end is not checked.
+- Repeat it with `npm run faults`.
+
 ## The saved file
 
 On 2026-12-24, a test made samples, sent them as bytes through the decoder, and worked back from each cell of the file to what was sent. `npm test` does that for 36 seconds at the highest rate. `npm run prove-csv` does it for 18 minutes.
