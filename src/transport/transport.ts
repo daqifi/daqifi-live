@@ -12,6 +12,8 @@ export interface Transport {
 
 export interface TransportEvents {
   onData(chunk: Uint8Array): void;
+  /** Bytes were lost here: what comes next does not belong to what came before. */
+  onCut(): void;
   /** `reason` is null after a call to `close()`, or says why the link was lost. */
   onClosed(reason: string | null): void;
 }

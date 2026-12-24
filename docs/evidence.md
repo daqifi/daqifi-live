@@ -4,7 +4,7 @@
 
 These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
 
-| Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
+| Digital lines | Time shown | Processor slowed down | Frames per second | Main thread | Lost |
 | --- | --- | --- | --- | --- | --- |
 | 0 | 10 s | no | 60 | 8% | 0 |
 | 16 | 10 s | no | 60 | 8% | 0 |

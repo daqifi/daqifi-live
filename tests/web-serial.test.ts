@@ -41,9 +41,10 @@ class Port extends EventTarget implements SerialPortLike {
 async function opened(port = new Port()) {
   const data: number[] = [];
   const closed: (string | null)[] = [];
+  const cuts: number[] = [];
   const transport = new WebSerialTransport(port);
-  await transport.open({ onData: (chunk) => data.push(...chunk), onClosed: (reason) => closed.push(reason) });
-  return { port, transport, data, closed };
+  await transport.open({ onData: (chunk) => data.push(...chunk), onCut: () => cuts.push(data.length), onClosed: (reason) => closed.push(reason) });
+  return { port, transport, data, cuts, closed };
 }
 const reason = (wanted: string) => (error: unknown): boolean => error instanceof RefusalError && error.reason === wanted;
 
@@ -91,15 +92,17 @@ test('INV-011: a port that opens and then fails is released', async () => {
   assert.equal(port.calls.at(-1), 'close');
 });
 
-test('an overrun of the buffer does not end the connection', async () => {
-  const { port, transport, data, closed } = await opened();
+test('INV-025: an overrun of the buffer does not end the connection, and its place is known', async () => {
+  const { port, transport, data, cuts, closed } = await opened();
   const { source } = port;
+  source.enqueue(Uint8Array.of(5));
+  await sleep(5);
   port.refill();
   source.error(fault('BufferOverrunError'));
   await sleep(5);
   port.source.enqueue(Uint8Array.of(7));
   await sleep(5);
-  assert.deepEqual([data, closed], [[7], []]);
+  assert.deepEqual([data, cuts, closed], [[5, 7], [1], []]);
   await transport.close();
 });
 

@@ -43,6 +43,11 @@ const SD_CLOSE_MS = 10_000;
 const RETRY_MS = 500;
 const QUIET_MS = 100;
 const QUIET_WAITS = 4;
+/** A running stream without samples for this long, and two periods, is silent. */
+const SILENCE_MS = 2000;
+const WATCH_MS = 500;
+/** How many looks at a silent stream lie between two questions to the board. */
+const WATCHES_PER_QUESTION = 8;
 
 /** One board, from the connection to its release: the inputs, the rate and the recordings. */
 export class Session {
@@ -74,7 +79,7 @@ export class Session {
   private answer: StreamAnswer | null = null;
   /** The settings as the page found them, and those that it has written since. */
   private readonly found = new Map<Setting, number>();
-  private readonly written = new Set<Setting>();
+  private readonly written = new Map<Setting, number>();
   /** SD logging was on, and what became of it. */
   private sdLogging: 'was off' | 'turned off' | 'not confirmed' | 'still on' = 'was off';
   /** Why the link was lost, or null. */
@@ -91,6 +96,7 @@ export class Session {
   private applying: Promise<void> | null = null;
   private choiceChanged = false;
   private stopping: Promise<void> | null = null;
+  private watch: ReturnType<typeof setInterval> | undefined;
 
   constructor(transport: Transport, options: SessionOptions) {
     this.transport = transport;
@@ -131,6 +137,7 @@ export class Session {
   async open({ allowStopOf }: { allowStopOf?: Refusal } = {}): Promise<void> {
     await this.transport.open({
       onData: (chunk) => this.onData(chunk),
+      onCut: () => this.onCut(),
       onClosed: (reason) => this.onClosed(reason),
     });
     try {
@@ -149,7 +156,14 @@ export class Session {
   }
 
   private lossError(): TransportError {
-    return new TransportError(this.lostReason ?? LOST);
+    const error = new TransportError(this.lostReason ?? LOST);
+    error.release = this.lostRelease();
+    return error;
+  }
+
+  /** A board that lost its power has its own settings again. For one on a battery, see `continue`. SD logging stays off on both. */
+  private lostRelease(): Release {
+    return { notRestored: this.sdLogging === 'not confirmed' ? ['SD card recording'] : [], sdLoggingTurnedOff: this.sdLogging === 'turned off' };
   }
 
   /** Looks for a stream that this page did not start, and stops it if that takes nothing from anyone. */
@@ -191,7 +205,9 @@ export class Session {
     const { partNumber, firmware } = this.board;
     if (partNumber !== 'Nq1') throw new RefusalError('another model', partNumber.replace(/^Nq/, 'Nyquist '));
     // Older firmware does not answer, and neither does a board whose reply was lost. So one silence proves nothing.
-    if ((await this.readHighestRate({ orZero: true }) ?? await this.readHighestRate({ orZero: true })) === null) throw new RefusalError('firmware too old', firmware);
+    if ((await this.readHighestRate({ orZero: true }) ?? await this.readHighestRate({ orZero: true })) !== null) return;
+    // Every version answers this one, so a second silence is about the board and not about its version.
+    throw (await this.stillAnswers()) ? new RefusalError('firmware too old', firmware) : new RefusalError('no answer');
   }
 
   private async prepare(): Promise<void> {
@@ -239,14 +255,23 @@ export class Session {
     return this.found.get('analog') ?? 0;
   }
 
-  /** The same board again after a lost connection: what the page did to it before still counts. */
-  continue(earlier: Session): void {
-    if (earlier.sdLogging === 'turned off' && earlier.board.serial === this.board.serial) this.sdLogging = 'turned off';
+  /** After a lost connection: if this is the same board, what the page did to it before still counts. */
+  continue(earlier: Session): boolean {
+    if (earlier.board.serial !== this.board.serial) return false;
+    if (earlier.sdLogging === 'turned off') this.sdLogging = 'turned off';
+    // A board on a battery keeps what the page wrote. After a restart, it has settings of its own again.
+    for (const [setting, value] of earlier.written) {
+      if (this.found.get(setting) !== value) continue;
+      this.found.set(setting, earlier.found.get(setting)!);
+      if (!this.written.has(setting)) this.written.set(setting, value);
+    }
+    this.requestedHz = earlier.requestedHz;
+    return true;
   }
 
   /** Lets go of the board, with the settings that it had before. */
   async release(): Promise<Release> {
-    if (this.isClosed()) return { notRestored: [], sdLoggingTurnedOff: this.sdLogging === 'turned off' };
+    if (this.isClosed()) return this.lostRelease();
     await this.stop().catch(() => {});
     if (!this.isClosed()) this.phase = 'releasing'; // a choice now would mix its replies with the ones of the restore
     this.options.onChange?.();
@@ -286,14 +311,25 @@ export class Session {
       } catch (error) {
         if (!(error instanceof TransportError)) throw error;
         names.push(SETTINGS[setting].name);
-        unanswered++;
+        // A late reply would look like the answer to the next question. The error queue has a reply of its own.
+        unanswered = (await this.stillAnswers()) ? unanswered + 1 : 2;
       }
     }
     return names;
   }
 
+  private async stillAnswers(): Promise<boolean> {
+    try {
+      await this.ask(Scpi.nextError, isError);
+      return true;
+    } catch (error) {
+      if (!(error instanceof TransportError)) throw error;
+      return false;
+    }
+  }
+
   private async write(setting: Setting, value: number): Promise<void> {
-    this.written.add(setting);
+    this.written.set(setting, value);
     await this.command(SETTINGS[setting].set(value), setting === 'power' && value === 0 ? POWER_MS : REPLY_MS);
   }
 
@@ -420,7 +456,10 @@ export class Session {
         throw error;
       }
       // The memory limit, or a lost link, can have ended it already.
-      if (this.phase === 'starting') this.phase = 'recording';
+      if (this.phase === 'starting') {
+        this.phase = 'recording';
+        this.watchStream(this.recording!);
+      }
     } catch (error) {
       if (this.phase === 'starting') this.phase = 'idle';
       throw error;
@@ -461,23 +500,53 @@ export class Session {
       : `The board refused to start: ${refusal.text} (${refusal.code}).`);
   }
 
+  /**
+   * A stream can end without a word: another program stops it, or the computer sleeps and the board stays silent
+   * after that. The old values on the screen would then look like new ones. A page that hangs does not count,
+   * because this counts its own looks at the stream and not the time.
+   */
+  private watchStream(recording: Recording): void {
+    const allowed = Math.ceil((SILENCE_MS + 2000 / this.requestedHz) / WATCH_MS);
+    let samples = 0;
+    let looks = 0;
+    this.watch = setInterval(() => {
+      if (recording.samples !== samples) {
+        ({ samples } = recording);
+        looks = 0;
+        if (recording.silent) this.options.onChange?.();
+        recording.silent = false;
+        return;
+      }
+      if (++looks < allowed) return;
+      if (!recording.silent) {
+        recording.silent = true;
+        this.streaming = null;
+        this.options.onChange?.();
+      }
+      if (this.decoder.endsWithReply) this.decoder.finish();
+      if (this.streaming === false) void this.stop('The board stopped sending samples. Another program can have stopped it.');
+      else if ((looks - allowed) % WATCHES_PER_QUESTION === 0) void this.trySend(Scpi.streamState);
+    }, WATCH_MS);
+  }
+
   /** Ends the recording. A second call, also from the memory limit, waits for the same stop. */
-  stop(): Promise<void> {
+  stop(reason = STOPPED): Promise<void> {
     if (this.stopping) return this.stopping;
     if (!this.target || this.phase === 'closed') return Promise.resolve();
-    this.stopping = this.finish(this.target).finally(() => {
+    this.stopping = this.finish(this.target, reason).finally(() => {
       this.stopping = null;
       this.options.onChange?.();
     });
     return this.stopping;
   }
 
-  private async finish(recording: Recording): Promise<void> {
+  private async finish(recording: Recording, reason: string): Promise<void> {
+    clearInterval(this.watch);
     this.phase = 'stopping';
     this.options.onChange?.();
     const stopped = await this.stopStream((ended) => {
       if (ended) this.decoder.finish(); // else the last message is not cut off: more of it comes
-      recording.end(STOPPED);
+      recording.end(reason);
       this.target = null;
     });
     this.mayStillStream = !stopped;
@@ -564,7 +633,14 @@ export class Session {
     return this.phase === 'closed';
   }
 
+  /** The rest of a message is lost. A later one must not complete it. */
+  private onCut(): void {
+    if (this.reading === 'samples') this.decoder.finish();
+    this.partial = '';
+  }
+
   private onClosed(reason: string | null): void {
+    clearInterval(this.watch);
     this.phase = 'closed';
     this.lostReason = reason;
     this.decoder.finish();

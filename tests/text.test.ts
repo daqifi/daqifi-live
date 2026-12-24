@@ -51,15 +51,15 @@ test('INV-004, INV-005: the header names the source, the firmware and the end of
 
 test('INV-032, INV-035, INV-037: the counts of the loss stand apart, also after saving', () => {
   assert.equal(lossText(recording({ boardDropped: 0 })), 'None');
-  assert.equal(lossText(recording({ missing: 919, boardDropped: 919 })), '919 missing');
+  assert.equal(lossText(recording({ missing: 919, boardDropped: 919 })), '919 missing (0.9 s)');
   assert.equal(lossText(recording({ damaged: 1 })), '0 missing · 1 damaged');
   assert.equal(lossText(recording({ incomplete: 2 })), '0 missing · 2 incomplete');
-  assert.equal(lossText(recording({ missing: 3, damaged: 1, incomplete: 2, boardDropped: 0 })), '3 missing · 1 damaged · 2 incomplete · the board counted 0');
-  assert.equal(lossText(recording({ boardDropped: 12 })), '0 missing · the board counted 12');
+  assert.equal(lossText(recording({ missing: 3, damaged: 1, incomplete: 2, boardDropped: 0 })), '3 missing · 1 damaged · 2 incomplete · the board says that it dropped none');
+  assert.equal(lossText(recording({ boardDropped: 12 })), '0 missing · the board says that it dropped 12');
   const saved = recording({ missing: 919 });
   saved.end('stopped');
   saved.saved = 'yes';
-  assert.equal(fact(saved, 'Lost'), '919 missing');
+  assert.equal(fact(saved, 'Lost'), '919 missing (0.9 s)');
 });
 
 test('INV-032: samples that the board discarded at the stop are named, and the page does not say that nothing was lost', () => {

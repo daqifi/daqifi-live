@@ -48,7 +48,7 @@ async function consoleWith(lines: string[]): Promise<Record<string, string>> {
   const link = new TtyTransport(path);
   let text = '';
   let heard = 0;
-  await link.open({ onData: (chunk) => { text += new TextDecoder('latin1').decode(chunk); heard = performance.now(); }, onClosed: () => {} });
+  await link.open({ onData: (chunk) => { text += new TextDecoder('latin1').decode(chunk); heard = performance.now(); }, onCut: () => {}, onClosed: () => {} });
   const answers: Record<string, string> = {};
   for (const line of lines) {
     text = '';

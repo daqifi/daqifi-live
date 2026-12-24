@@ -39,11 +39,11 @@ Run `npm start` and open `http://localhost:4173` in Chrome.
 | 5 | Select **Stop**. | `Lost` says `None` |
 | 6 | Select **Save CSV** and open the file. | The last time in the file is the `Length` on the page, in seconds. `65.512000` is `1:05`. |
 | 7 | Select **Start**, wait ten seconds, and pull the USB cable. | The recording ends and stays on the screen. The page says that the board was unplugged. |
-| 8 | Plug the cable in and wait ten seconds. Select **Connect again** and choose the board. | `Nyquist 1` at the top again, and the old recording |
-| 9 | Select **Disconnect**, and then **Disconnect and discard**. | The start page |
+| 8 | Plug the cable in and wait ten seconds. Select **Connect again** and choose the board. | `Nyquist 1` at the top again, the old recording, and the same inputs |
+| 9 | Select **Disconnect**, and then **Disconnect and discard**. | The start page, and that the board is disconnected |
 | 10 | Connect with the DAQiFi app. | It works as before. |
 
-On a laptop, try one more thing. Connect, start a recording at 1,000 Hz, close the lid for one minute and open it. The page must show a gap or a lost connection, and never a line without a cut.
+On a laptop, try one more thing. Connect, start a recording at 1,000 Hz, close the lid for one minute and open it. The page must show a gap, a lost connection, or `No samples since`. It must never show a line without a cut.
 
 ## If something is different
 
