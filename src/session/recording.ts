@@ -50,6 +50,8 @@ export class Recording {
    * Null when the board gave no count: it did not answer, or its firmware is too old.
    */
   discardedAtStop: number | null = 0;
+  /** Samples that the board sent before the first one here, or after the last one. They leave no gap either. */
+  lostAtEnds = 0;
   /** Null while it runs. The text is for people. */
   endReason: string | null = null;
   saved: 'no' | 'download started' | 'yes' = 'no';
@@ -95,7 +97,7 @@ export class Recording {
     return this.missing === 0 && this.damaged === 0 && this.incomplete === 0 && !this.boardDropped;
   }
   get nothingLost(): boolean {
-    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0;
+    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0 && this.lostAtEnds === 0;
   }
   /** Real signals that only this page has. */
   get irreplaceable(): boolean {
@@ -127,6 +129,12 @@ export class Recording {
     const seconds = this.clock.next(sample.ticks, now);
     this.store.append(seconds, this.values, hasDigital ? sample.digital : null, this.missing > missing);
     return true;
+  }
+
+  /** Compares with the board: how many samples it sent, and how many it dropped before that. */
+  compare(sent: number, dropped: number): void {
+    const inGaps = Math.max(0, this.missing - dropped);
+    this.lostAtEnds = Math.max(0, sent - this.samples - this.late - inGaps);
   }
 
   /** Damage after the end is no part of the recording. */
