@@ -299,7 +299,7 @@ export class Session {
     const loss = stopped ? await this.readBoardLoss() : null;
     recording.boardDropped = loss && loss.dropped;
     // A full memory ends the recording before the board stops, so that rest is not a part of it.
-    if (loss && !recording.memoryFull) recording.discardedAtStop = loss.discarded;
+    if (!recording.memoryFull) recording.discardedAtStop = loss && loss.discarded;
     if (stopped && recording.setup.monitoringPaused) await this.resumeMonitoring();
     if (!this.isClosed()) this.phase = 'idle';
   }
@@ -325,7 +325,7 @@ export class Session {
   }
 
   /** The board's own counts for the last stream, or null when it does not answer. */
-  private async readBoardLoss(): Promise<{ dropped: number; discarded: number } | null> {
+  private async readBoardLoss(): Promise<{ dropped: number; discarded: number | null } | null> {
     this.lines = [];
     await this.send(Scpi.streamStats);
     // The lines come in one burst, so quiet means that all of them are here.
@@ -334,8 +334,9 @@ export class Session {
     const stats = parseStats(this.lines);
     return {
       dropped: stats.QueueDroppedSamples + (stats.DioDroppedSamples ?? 0),
-      // The analog and the digital part of one sample have a count each.
-      discarded: Math.max(stats.StopDiscardedSamples ?? 0, stats.StopDiscardedDioSamples ?? 0),
+      // The analog and the digital part of one sample have a count each. Older firmware has neither.
+      discarded: stats.StopDiscardedSamples === undefined ? null
+        : Math.max(stats.StopDiscardedSamples, stats.StopDiscardedDioSamples ?? 0),
     };
   }
 
@@ -366,7 +367,7 @@ export class Session {
     this.phase = 'closed';
     this.decoder.finish();
     this.target?.end(reason ?? STOPPED);
-    if (this.target) this.target.boardDropped = null;
+    if (this.target) this.target.boardDropped = this.target.discardedAtStop = null;
     this.target = null;
     this.wake?.();
     this.options.onClosed?.(reason);

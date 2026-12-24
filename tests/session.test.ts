@@ -6,6 +6,7 @@ import { startDemo } from '../src/session/demo.ts';
 import { MEMORY_FULL, type Recording, STOPPED } from '../src/session/recording.ts';
 import { Session, type SessionOptions, UnsavedRecordingError } from '../src/session/session.ts';
 import type { BoardState } from '../src/sim/board.ts';
+import { lossText } from '../src/ui/text.ts';
 import { TestLink } from './link.ts';
 
 async function connect(state: BoardState = {}, options: Partial<SessionOptions> = {}, kind: 'usb' | 'simulated' = 'usb') {
@@ -348,10 +349,27 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       await sleep(20);
       Reflect.deleteProperty(board, 'available');
       await stopped;
-      const { samples, missing, discardedAtStop, nothingLost } = session.recording!;
+      const { samples, missing, nothingLost } = session.recording!;
+      const discardedAtStop = session.recording!.discardedAtStop!;
       assert.ok(discardedAtStop > 50, `${discardedAtStop}`);
       assert.deepEqual([missing, nothingLost], [0, false]);
       assert.equal(samples + discardedAtStop, board.takenSamples, 'each sample counts once, also with digital lines');
+      await session.close();
+    }
+  });
+
+  it('INV-032, INV-037: a board that gives no count is not a board that lost nothing', async () => {
+    for (const [state, lose, text] of [
+      [{}, /STATS/, '0 missing · no count from the board'], [{ countsDiscarded: false }, null, '0 missing · the end is not checked'],
+    ] as const) {
+      const { session, link } = await connect(state);
+      await session.choose({ analog: 1, digital: 0 });
+      await session.start();
+      link.lose = lose;
+      await session.stop();
+      const recording = session.recording!;
+      recording.saved = 'yes';
+      assert.deepEqual([session.mayStillStream, recording.nothingLost, lossText(recording)], [false, false, text]);
       await session.close();
     }
   });

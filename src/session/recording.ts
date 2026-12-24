@@ -47,9 +47,9 @@ export class Recording {
   boardDropped: number | null | undefined;
   /**
    * Samples that the board had taken but not sent when it stopped. They leave no gap: the recording ends earlier.
-   * Firmware that does not count them gives 0.
+   * Null when the board gave no count: it did not answer, or its firmware is too old.
    */
-  discardedAtStop = 0;
+  discardedAtStop: number | null = 0;
   /** Null while it runs. The text is for people. */
   endReason: string | null = null;
   saved: 'no' | 'download started' | 'yes' = 'no';
@@ -95,7 +95,7 @@ export class Recording {
     return this.missing === 0 && this.damaged === 0 && this.incomplete === 0 && !this.boardDropped;
   }
   get nothingLost(): boolean {
-    return this.unbroken && this.discardedAtStop === 0;
+    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0;
   }
   /** Real signals that only this page has. */
   get irreplaceable(): boolean {

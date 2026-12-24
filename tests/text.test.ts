@@ -67,6 +67,13 @@ test('INV-032: samples that the board discarded at the stop are named, and the p
   assert.equal(facts(made).find(({ name }) => name === 'Lost')!.state, 'warn');
 });
 
+test('INV-032: the count of the board can be unknown, beside the counts of the page', () => {
+  assert.equal(lossText(Object.assign(recording({ missing: 3 }), { boardDropped: null, discardedAtStop: null })), '3 missing · no count from the board');
+  const quiet = Object.assign(recording(), { boardDropped: null, discardedAtStop: null });
+  assert.equal(facts(quiet).find(({ name }) => name === 'Lost')!.state, 'warn');
+  assert.equal(lossText(recording()), 'None', 'while the recording runs, nobody has asked the board yet');
+});
+
 test('INV-038, INV-041: a download that started is not shown as saved', () => {
   const made = recording();
   made.end('stopped');

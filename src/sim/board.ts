@@ -66,6 +66,8 @@ export interface BoardState {
   outputs?: number;
   owned?: number;
   silent?: number;
+  /** False for firmware that does not count the samples it discards at a stop. */
+  countsDiscarded?: boolean;
 }
 
 /**
@@ -311,8 +313,9 @@ export class SimulatedBoard {
     {
       pattern: 'SYSTem:STReam:STATS?', whileStreaming: true,
       run: () => [
-        `TotalSamplesStreamed=${this.stats.streamed}`, `StopDiscardedSamples=${this.stats.discarded}`,
-        `StopDiscardedDioSamples=${this.stats.digitalDiscarded}`,
+        `TotalSamplesStreamed=${this.stats.streamed}`,
+        ...(this.state.countsDiscarded === false ? []
+          : [`StopDiscardedSamples=${this.stats.discarded}`, `StopDiscardedDioSamples=${this.stats.digitalDiscarded}`]),
         `TotalBytesStreamed=${this.stats.bytes}`, `QueueDroppedSamples=${this.stats.dropped}`, 'UsbDroppedBytes=0',
         `DioDroppedSamples=${this.stats.digitalDropped}`,
       ].join('\r\n'),

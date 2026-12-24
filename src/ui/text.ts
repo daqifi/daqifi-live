@@ -64,12 +64,18 @@ export interface Fact {
   state?: 'good' | 'warn' | 'bad';
 }
 
-/** The three counts stay apart: one damaged part can also leave a gap. */
+/** The counts stay apart: one damaged part can also leave a gap. No count from the board is not the same as zero. */
 export function lossText({ missing, damaged, incomplete, discardedAtStop, boardDropped, boardAgrees, nothingLost }: Recording): string {
   if (nothingLost) return 'None';
-  const count = (value: number, word: string): string[] => (value > 0 ? [`${grouped.format(value)} ${word}`] : []);
-  const page = [`${grouped.format(missing)} missing`, ...count(damaged, 'damaged'), ...count(incomplete, 'incomplete'), ...count(discardedAtStop, 'discarded at the stop')];
-  return [...page, ...(typeof boardDropped === 'number' && !boardAgrees ? [`the board counted ${grouped.format(boardDropped)}`] : [])].join(' · ');
+  const count = (value: number | null, word: string): string | false => value !== null && value > 0 && `${grouped.format(value)} ${word}`;
+  return [
+    `${grouped.format(missing)} missing`,
+    count(damaged, 'damaged'),
+    count(incomplete, 'incomplete'),
+    count(discardedAtStop, 'discarded at the stop'),
+    boardDropped === null ? 'no count from the board' : discardedAtStop === null && 'the end is not checked',
+    typeof boardDropped === 'number' && !boardAgrees && `the board counted ${grouped.format(boardDropped)}`,
+  ].filter((part) => typeof part === 'string').join(' · ');
 }
 
 const SAVED = { no: 'No', 'download started': 'Download started', yes: 'Yes' } as const;
