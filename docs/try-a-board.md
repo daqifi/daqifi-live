@@ -2,7 +2,7 @@
 
 **This code has not run with a real board yet.** You make the first try. It takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
 
-**Your board and its SD card are safe.** Nothing here writes to the card or deletes from it. The settings of the board change and come back. Only SD logging stays off, because the next stream would write over the last recording on the card.
+**Your board and its SD card are safe.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
 
 You need:
 
@@ -12,6 +12,8 @@ You need:
 
 Close the DAQiFi app and every other program that uses the board.
 
+**Restart the board** means this, here and in each message: pull the USB cable. If a light is still on, the board has a battery. Hold its button for two seconds, until the light goes out. Plug the cable in and wait ten seconds.
+
 ## Part 1: the script
 
 Open a terminal in the folder of this repository.
@@ -19,8 +21,10 @@ Open a terminal in the folder of this repository.
 | Do | See |
 | --- | --- |
 | `npm ci` | It ends without an error. |
-| `npm run try-board` | It lists the ports, each with the command for it. If there are two, unplug the board and run it again. The port that is gone is the right one. |
-| Copy the command for your board and run it. | After about one minute, the last line says `13 of 13 checks passed.` |
+| `npm run try-board` | It lists the ports, each with the command for it. A phone can be in the list too. If there are two, unplug the board and run it again. The port that is gone is the right one. |
+| Copy the command for your board and run it. | It writes a line every few seconds. After about one minute, the last line says `13 of 13 checks passed.` |
+
+No wire is connected yet, so the voltages in the output can be anything from 0 to 5 V.
 
 Do not unplug the board while the script runs. If you end it early, restart the board.
 
@@ -37,13 +41,25 @@ Run `npm start` and open `http://localhost:4173` in Chrome.
 | 3 | Connect `AI0` to 3.3 V. | About 3.3 V |
 | 4 | Connect `DIO0` to 3.3 V, and then to ground. | `High`, and then `Low` |
 | 5 | Select **Stop**. | `Lost` says `None` |
-| 6 | Select **Save CSV** and open the file. | The last time in the file is the `Length` on the page, in seconds. `65.512000` is `1:05`. |
-| 7 | Select **Start**, wait ten seconds, and pull the USB cable. | The recording ends and stays on the screen. The page says that the board was unplugged. |
+| 6 | Select **Save CSV**, choose a folder and open the file. | The last time in the file is the `Length` on the page, in seconds. `65.512000` is `1:05`. |
+| 7 | Select **Start**, wait ten seconds, and pull the USB cable. | The recording ends and stays on the screen. The page says that the board was unplugged. `Lost` says `0 missing · no count from the board`, because the board cannot tell any more. |
 | 8 | Plug the cable in and wait ten seconds. Select **Connect again** and choose the board. | `Nyquist 1` at the top again, the old recording, and the same inputs |
 | 9 | Select **Disconnect**, and then **Disconnect and discard**. | The start page, and that the board is disconnected |
 | 10 | Connect with the DAQiFi app. | It works as before. |
 
-On a laptop, try one more thing. Connect, start a recording at 1,000 Hz, close the lid for one minute and open it. The page must show a gap, a lost connection, or `No samples since`. It must never show a line without a cut.
+On a laptop, try one more thing. Connect, start a recording at 1,000 Hz, close the lid for one minute and open it. One of these must happen:
+
+- the strip goes on after a gap, and `Lost` has about 60 seconds
+- the page says that the board was unplugged
+- the page says `No samples since` and a time
+
+The page must never show a line without a cut.
+
+## If the board falls silent
+
+The page says `No samples since` and a time, after a few seconds. The samples up to then are safe. Select **Stop**, wait until **Save CSV** is black, and save. Then disconnect and restart the board. The page can name settings that the board did not confirm. The restart brings them back.
+
+The script gives up after about 20 seconds. Then it says `STOP` and what to do.
 
 ## If something is different
 
@@ -55,3 +71,19 @@ Do not go on. Send these:
 - a picture of the page. Cut off the top line, because it shows the end of the serial number.
 
 If all went well, send the text and the files of the script too. They become the first [evidence](evidence.md) from a real board and a test for later changes. The files hold no serial number.
+
+## What changes on the board
+
+| Change | When | How it comes back |
+| --- | --- | --- |
+| Which inputs are on, the digital port, the stream format, the stream target, the echo of commands, and the board's own voltage and temperature checks | Part 1, and steps 1 to 8 | The script does it at its end, and the page at **Disconnect**. Both read the settings back. |
+| A board in standby is switched on. | Part 1, step 1 and step 8 | In the same way |
+| SD logging goes off, if it was on. The script asks first. The page does it at step 1 and says so at step 9. | Part 1, step 1 | It stays off. Otherwise the next stream over USB would write over the last recording on the card. The DAQiFi app turns it on when you record to the card. It is also off each time the board gets power. |
+| The rate of the last stream | Each start | It stays. Each program gives its own rate when it starts a stream. |
+| The list of old errors in the board is emptied. | Part 1, step 1 and step 8 | It stays empty. Nothing depends on it. |
+
+**If anything goes wrong, restart the board.** The firmware keeps none of these settings without power, so it then has the ones that it always starts with.
+
+Not changed: the files on the SD card, the WiFi settings, the calibration, the name of the board and the firmware.
+
+The part about the battery, the button and the start settings comes from the source of firmware 3.10.0. Nobody has tried it for this page.
