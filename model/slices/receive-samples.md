@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: translation
 swimlane: Board stream → Recording
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:bfb1e8a7f6aa3b8415c472d111b6aa4edf36adea83e27788e6fc00e4ce5e04e3
+ratifiedSections: (preamble)=d2c44d8864196747; Digital readings=af9fbc6a097d54ba; Invariants=0a01ed24b3dbdf20; Loss counts=447e53668d952ce0; Scenarios=1af0e3ae6fb5f0d2; Stream contract=0a45ad6ee0d46423
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 
