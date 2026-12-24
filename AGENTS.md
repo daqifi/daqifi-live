@@ -35,4 +35,4 @@ em_cli validate model/model.em --strict
 em_cli render model/model.em -o model/model.svg
 ```
 
-Commit the updated SVG with the model. When the first tests land, add `em_cli coverage model/model.em --tests tests --strict` here and in CI.
+The SVG contains the text of the slice documents. Render it after every change to the model or a slice, and commit both together. When the first tests land, add `em_cli coverage model/model.em --tests tests --strict` here and in CI.
