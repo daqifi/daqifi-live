@@ -45,16 +45,17 @@ export function notes(session: Session): string[] {
       recording.secondsLeft < 60 && 'Less than one minute of memory is left. The recording will then stop.',
       'Stop to change the inputs or the rate.',
       recording.setup.monitoringPaused && 'The board paused its voltage and temperature checks.',
-    ].filter((note) => note !== false);
+    ].filter((note) => typeof note === 'string');
   }
+  if (choice.analog === 0 && choice.digital === 0) return ['Choose at least one input.'];
   if (session.limitUnknown) return ['The board did not say how fast it can sample these inputs. Choose them again.'];
-  if (!limits) return choice.analog === 0 && choice.digital === 0 ? ['Choose at least one input.'] : [];
+  if (!limits) return [];
   return [
     session.mayStillStream && 'The board did not confirm the stop. It can still be streaming.',
     session.monitoringUnconfirmed && 'The board did not confirm that its voltage and temperature checks are on again.',
     session.pausesMonitoring(requestedHz) && `Above ${hertz(limits.monitored)} the board pauses its own voltage and temperature checks.`,
     choice.digital !== 0 && `A pulse on a digital line can be missed if it is shorter than ${period(requestedHz)}.`,
-  ].filter((note) => note !== false);
+  ].filter((note) => typeof note === 'string');
 }
 
 export interface Fact {
@@ -74,27 +75,26 @@ export function lossText({ missing, damaged, incomplete, boardDropped, boardAgre
 const SAVED = { no: 'No', 'download started': 'Download started', yes: 'Yes' } as const;
 
 export function facts(recording: Recording): Fact[] {
-  const { setup, samples, store, measuredHz, nothingLost, late, saved, ended, secondsLeft } = recording;
+  const { setup, samples, store, measuredHz, nothingLost, saved, ended, secondsLeft } = recording;
   return [
     { name: 'Length', value: duration(store.latest) },
     { name: 'Samples', value: grouped.format(samples) },
     { name: 'Lost', value: lossText(recording), state: nothingLost ? 'good' : 'bad' },
     { name: 'Requested', value: hertz(setup.requestedHz) },
     { name: 'Measured', value: measuredHz === null ? 'not measured' : hertz(measuredHz) },
-    ...(late > 0 ? [{ name: 'Arrived too late', value: grouped.format(late) }] : []),
     ended
       ? { name: 'Saved', value: SAVED[saved], state: saved === 'yes' ? 'good' : undefined }
       : { name: 'Time left', value: duration(secondsLeft), state: secondsLeft < 60 ? 'warn' : undefined },
   ];
 }
 
-/** Why the recording ended, unless the person stopped it. */
-export function endText(recording: Recording): string {
-  if (recording.memoryFull) {
-    return `The recording stopped because memory was full. ${recording.nothingLost
-      ? 'It is complete up to that moment.' : 'Every sample that arrived up to that moment is here.'}`;
-  }
-  return '';
+/** Why the recording ended, unless the person stopped it. Samples that came after the end are named too. */
+export function endText({ memoryFull, nothingLost, late }: Recording): string {
+  return [
+    memoryFull && 'The recording stopped because memory was full.',
+    memoryFull && (nothingLost ? 'It is complete up to that moment.' : 'Every sample that arrived up to that moment is here.'),
+    late > 0 && `${grouped.format(late)} ${late === 1 ? 'sample' : 'samples'} arrived too late and ${late === 1 ? 'is' : 'are'} not in the recording.`,
+  ].filter((sentence) => typeof sentence === 'string').join(' ');
 }
 
 /** Lines that cannot be recorded, grouped by reason: "DIO3, DIO4: set as an output". */

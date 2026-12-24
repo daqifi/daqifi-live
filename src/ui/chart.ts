@@ -1,9 +1,5 @@
-import type { SampleStore } from '../data/store.ts';
-
-export interface Lane {
-  gain: number;
-  offset: number;
-}
+import type { DigitalEnvelope, SampleStore } from '../data/store.ts';
+import type { Recording } from '../session/recording.ts';
 
 export interface View {
   /** Seconds at the right edge. */
@@ -15,6 +11,7 @@ export type Scale = 'full' | 'fit';
 
 interface Theme {
   trace: string;
+  fill: string;
   grid: string;
   line: string;
   label: string;
@@ -26,121 +23,203 @@ const AXIS_HEIGHT = 24;
 /** Room at the right for the pen, so that the newest value is not cut off. */
 const PEN_ROOM = 14;
 const FULL_SCALE: readonly [number, number] = [0, 5];
+/** Below this a strip is hard to read, and the strips scroll instead. */
+const LOWEST_ANALOG = 28;
+/** The space between the analog strips and the block of digital lines. */
+const BLOCK_SPACE = 8;
+const FONT = '500 11px "IBM Plex Mono", monospace';
 
-/** Draws one strip per input on a canvas, like a chart recorder. */
+/** Draws one strip per input on a canvas, like a chart recorder. The digital lines are one block below. */
 export class Chart {
   scale: Scale = 'full';
   /** Where the reading line is, in seconds, or null. */
   cursor: number | null = null;
-  lanes: Lane[] = [];
 
-  private readonly canvas: HTMLCanvasElement;
+  private readonly scroller: HTMLElement;
+  private readonly plot: HTMLCanvasElement;
+  private readonly axis: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
+  private readonly axisContext: CanvasRenderingContext2D;
+  private recording: Recording | null = null;
   private theme!: Theme;
   private width = 0;
   private height = 0;
+  private axisWidth = 0;
+  private analogHeight = 0;
+  private digitalHeight = 0;
   private min = new Int16Array(0);
   private max = new Int16Array(0);
+  private digital: DigitalEnvelope = { lows: new Uint16Array(0), highs: new Uint16Array(0) };
   /** The range each strip shows now. In "fit" it moves smoothly to the range of its data. */
   private ranges: [number, number][] = [];
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
-    this.context = canvas.getContext('2d', { alpha: false })!;
-    new ResizeObserver(() => this.resize()).observe(canvas);
+  constructor(scroller: HTMLElement, plot: HTMLCanvasElement, axis: HTMLCanvasElement) {
+    this.scroller = scroller;
+    this.plot = plot;
+    this.axis = axis;
+    this.context = plot.getContext('2d', { alpha: false })!;
+    this.axisContext = axis.getContext('2d', { alpha: false })!;
+    const observer = new ResizeObserver(() => this.resize());
+    for (const element of [scroller, plot, axis]) observer.observe(element);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.readTheme());
     this.readTheme();
-    this.resize();
   }
 
   get plotWidth(): number {
     return Math.max(1, this.width - PEN_ROOM);
   }
 
-  get laneHeight(): number {
-    return (this.height - AXIS_HEIGHT) / Math.max(1, this.lanes.length);
+  /** Whether the strips are higher than the space for them. */
+  get scrolls(): boolean {
+    return this.scroller.scrollHeight > this.scroller.clientHeight + 1;
   }
 
   timeAt(x: number, view: View): number {
     return view.end - view.span * (1 - x / this.plotWidth);
   }
 
-  setLanes(lanes: Lane[]): void {
-    this.lanes = lanes;
-    this.ranges = lanes.map(() => [...FULL_SCALE]);
+  show(recording: Recording): void {
+    this.recording = recording;
+    this.ranges = recording.setup.analog.map(() => [...FULL_SCALE]);
+    this.resize();
   }
 
   /** `live`: the strip follows the newest sample, so every pen is on the paper. */
-  draw(store: SampleStore, view: View, sampleRate: number, live: boolean): void {
-    const { context, theme, width, height, plotWidth } = this;
-    if (width === 0 || height === 0) return;
+  draw(view: View, live: boolean): void {
+    const { context, theme, width, height, plotWidth, recording } = this;
+    if (width === 0 || height === 0 || !recording) return;
+    const { store, setup } = recording;
+    const rate = recording.measuredHz ?? setup.requestedHz;
     context.fillStyle = theme.surface;
     context.fillRect(0, 0, width, height);
-    this.drawTimeGrid(view);
+    const marks = this.drawTimeGrid(view);
 
     const columns = Math.ceil(plotWidth) + 1;
     const perColumn = view.span / plotWidth;
     // Slots sit on fixed times, not on the screen: a peak keeps its shape while the strip moves.
     const first = Math.floor((view.end - view.span) / perColumn);
     const shift = first - (view.end - view.span) / perColumn;
-    const size = columns * this.lanes.length;
+    this.reserve(columns);
+    store.envelope(first * perColumn, perColumn, columns, this.min, this.max, this.digital);
+    // Fewer than two samples in a slot: draw the samples themselves, joined by lines.
+    const sparse = rate * perColumn < 2;
+
+    const from = this.scroller.scrollTop;
+    const to = from + this.scroller.clientHeight;
+    const pens = live || store.latest <= view.end;
+    for (let i = 0; i < setup.analog.length; i++) {
+      const top = i * this.analogHeight;
+      if (top + this.analogHeight < from || top > to) continue;
+      this.drawAnalog(recording, i, top, view, rate, columns, sparse ? null : shift, pens);
+    }
+    const block = this.blockTop;
+    if (setup.digital.length > 0 && setup.analog.length > 0) this.rule(Math.round(block) - 0.5, theme.line);
+    for (const [i, { channel }] of setup.digital.entries()) {
+      const top = block + i * this.digitalHeight;
+      if (top + this.digitalHeight < from || top > to) continue;
+      this.drawDigital(store, 1 << channel, top, view, rate, columns, sparse ? null : shift);
+    }
+    if (this.cursor !== null) this.drawCursor(view);
+    this.drawAxis(view, marks);
+  }
+
+  // --- layout -------------------------------------------------------------------------------------
+
+  private get blockTop(): number {
+    const analog = this.recording?.setup.analog.length ?? 0;
+    return analog === 0 ? 0 : analog * this.analogHeight + BLOCK_SPACE;
+  }
+
+  private resize(): void {
+    const analog = this.recording?.setup.analog.length ?? 0;
+    const digital = this.recording?.setup.digital.length ?? 0;
+    const room = this.scroller.clientHeight;
+    this.digitalHeight = analog === 0
+      ? Math.min(56, Math.max(20, room / Math.max(1, digital)))
+      : digital <= 4 ? 28 : 20;
+    const block = digital === 0 ? 0 : digital * this.digitalHeight + BLOCK_SPACE;
+    this.analogHeight = Math.max(LOWEST_ANALOG, (room - block) / Math.max(1, analog));
+    const height = Math.max(room, analog === 0 ? digital * this.digitalHeight : analog * this.analogHeight + block);
+    this.scroller.style.setProperty('--analog-height', `${this.analogHeight}px`);
+    this.scroller.style.setProperty('--digital-height', `${this.digitalHeight}px`);
+    this.scroller.style.setProperty('--strips-height', `${height}px`);
+
+    this.width = this.plot.clientWidth;
+    this.height = height;
+    this.axisWidth = this.axis.clientWidth;
+    // More than two device pixels in a CSS pixel cost time and are hard to see.
+    const ratio = Math.min(2, devicePixelRatio);
+    for (const [canvas, context, wide, high] of [
+      [this.plot, this.context, this.width, height], [this.axis, this.axisContext, this.axisWidth, AXIS_HEIGHT],
+    ] as const) {
+      const [deviceWidth, deviceHeight] = [Math.round(wide * ratio), Math.round(high * ratio)];
+      if (canvas.width !== deviceWidth) canvas.width = deviceWidth;
+      if (canvas.height !== deviceHeight) canvas.height = deviceHeight;
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+  }
+
+  private reserve(columns: number): void {
+    const size = columns * Math.max(1, this.recording!.setup.analog.length);
     if (this.min.length < size) {
       this.min = new Int16Array(size);
       this.max = new Int16Array(size);
     }
-    store.envelope(first * perColumn, perColumn, columns, this.min, this.max);
-    // Fewer than two samples in a slot: draw the samples themselves, joined by lines.
-    const sparse = sampleRate * perColumn < 2;
-
-    const laneHeight = this.laneHeight;
-    for (let lane = 0; lane < this.lanes.length; lane++) {
-      const top = lane * laneHeight;
-      this.updateRange(lane, columns);
-      const labels = this.drawLaneGrid(top, laneHeight, this.ranges[lane]);
-      const { gain, offset } = this.lanes[lane];
-      const [low, high] = this.ranges[lane];
-      const inner = laneHeight - 2 * lanePadding(laneHeight);
-      const perVolt = inner / (high - low);
-      const base = top + lanePadding(laneHeight) + inner;
-      const y = (code: number): number => base - (code * gain + offset - low) * perVolt;
-
-      context.save();
-      context.beginPath();
-      context.rect(0, top, width, laneHeight);
-      context.clip();
-      context.strokeStyle = theme.trace;
-      context.lineWidth = laneHeight < 40 ? 1.25 : 1.75;
-      context.lineJoin = 'round';
-      context.beginPath();
-      if (sparse) this.traceSamples(store, lane, view, sampleRate, y);
-      else this.traceEnvelope(lane, columns, shift, y);
-      context.stroke();
-      context.restore();
-      // On top of the trace, with a rim in the colour of the paper, so that a trace never hides them.
-      context.textAlign = 'left';
-      context.textBaseline = 'bottom';
-      context.strokeStyle = theme.surface;
-      context.fillStyle = theme.label;
-      context.lineWidth = 3;
-      for (const [text, at] of labels) {
-        context.strokeText(text, 4, at);
-        context.fillText(text, 4, at);
-      }
-
-      if (live || store.latest <= view.end) this.drawPen(store, lane, view, y, laneHeight);
-    }
-    if (this.cursor !== null) this.drawCursor(view);
+    if (this.digital.lows.length < columns) this.digital = { lows: new Uint16Array(columns), highs: new Uint16Array(columns) };
   }
 
-  private traceSamples(store: SampleStore, lane: number, view: View, sampleRate: number, y: (code: number) => number): void {
+  // --- analog strips ------------------------------------------------------------------------------
+
+  /** `shift` is null when the samples themselves are drawn. */
+  private drawAnalog(
+    recording: Recording, lane: number, top: number, view: View, rate: number, columns: number, shift: number | null, pen: boolean,
+  ): void {
+    const { context, theme, width, analogHeight } = this;
+    this.updateRange(recording, lane, columns);
+    const labels = this.drawVoltGrid(top, this.ranges[lane]);
+    const { gain, offset } = recording.setup.analog[lane];
+    const [low, high] = this.ranges[lane];
+    const inner = analogHeight - 2 * lanePadding(analogHeight);
+    const perVolt = inner / (high - low);
+    const base = top + lanePadding(analogHeight) + inner;
+    const y = (code: number): number => base - (code * gain + offset - low) * perVolt;
+
+    context.save();
+    context.beginPath();
+    context.rect(0, top, width, analogHeight);
+    context.clip();
+    context.strokeStyle = theme.trace;
+    context.lineWidth = analogHeight < 40 ? 1.25 : 1.75;
+    context.lineJoin = 'round';
+    context.beginPath();
+    if (shift === null) this.traceSamples(recording.store, lane, view, rate, y);
+    else this.traceEnvelope(lane, columns, shift, y);
+    context.stroke();
+    context.restore();
+    // On top of the trace, with a rim in the colour of the paper, so that a trace never hides them.
+    context.font = FONT;
+    context.textAlign = 'left';
+    context.textBaseline = 'bottom';
+    context.strokeStyle = theme.surface;
+    context.fillStyle = theme.label;
+    context.lineWidth = 3;
+    for (const [text, at] of labels) {
+      context.strokeText(text, 4, at);
+      context.fillText(text, 4, at);
+    }
+    if (pen) this.drawPen(recording.store, lane, view, y);
+  }
+
+  private traceSamples(store: SampleStore, lane: number, view: View, rate: number, y: (code: number) => number): void {
     const { context, plotWidth } = this;
     const start = view.end - view.span;
-    const longest = 1.5 / sampleRate;
+    const longest = 1.5 / rate;
     let previous = -Infinity;
-    store.visit(start, view.end, lane, (seconds, code) => {
+    store.visit(start, view.end, (seconds, run, i) => {
+      const code = run.code(lane, i);
       if (code === null) return;
       const x = ((seconds - start) / view.span) * plotWidth;
-      if (seconds - previous > longest && previous !== -Infinity) context.moveTo(x, y(code));
+      if (seconds - previous > longest) context.moveTo(x, y(code));
       else context.lineTo(x, y(code));
       previous = seconds;
     });
@@ -164,7 +243,7 @@ export class Chart {
     }
   }
 
-  private updateRange(lane: number, columns: number): void {
+  private updateRange(recording: Recording, lane: number, columns: number): void {
     const range = this.ranges[lane];
     let target: readonly [number, number] = FULL_SCALE;
     if (this.scale === 'fit') {
@@ -175,7 +254,7 @@ export class Chart {
         if (this.max[i] > high) high = this.max[i];
       }
       if (high < low) return;
-      const { gain, offset } = this.lanes[lane];
+      const { gain, offset } = recording.setup.analog[lane];
       const bottom = low * gain + offset;
       const top = high * gain + offset;
       const room = Math.max((top - bottom) * 0.08, 0.01);
@@ -187,63 +266,30 @@ export class Chart {
     }
   }
 
-  private drawTimeGrid(view: View): void {
-    const { context, theme, height, plotWidth } = this;
-    const step = niceStep((view.span * 90) / plotWidth);
-    const start = view.end - view.span;
-    const tag = this.cursor === null ? -Infinity : ((this.cursor - start) / view.span) * plotWidth;
-    context.font = '500 11px "IBM Plex Mono", monospace';
-    context.textBaseline = 'middle';
-    context.textAlign = 'center';
-    context.lineWidth = 1;
-    for (let n = Math.max(0, Math.ceil(start / step)); n * step <= view.end; n++) {
-      const x = Math.round(((n * step - start) / view.span) * plotWidth) + 0.5;
-      context.strokeStyle = theme.grid;
-      context.beginPath();
-      context.moveTo(x, 0);
-      context.lineTo(x, height - AXIS_HEIGHT);
-      context.stroke();
-      context.fillStyle = theme.label;
-      const hidden = Math.abs(x - tag) < 56; // behind the tag of the reading line
-      if (x > 18 && x < plotWidth - 8 && !hidden) context.fillText(clockLabel(n * step, step), x, height - AXIS_HEIGHT / 2 + 1);
-    }
-  }
-
   /** Returns the volt labels and their heights, for the caller to draw later. */
-  private drawLaneGrid(top: number, laneHeight: number, [low, high]: readonly [number, number]): [string, number][] {
-    const { context, theme, width } = this;
-    context.lineWidth = 1;
-    context.strokeStyle = theme.line;
-    const bottom = Math.round(top + laneHeight) - 0.5;
-    context.beginPath();
-    context.moveTo(0, bottom);
-    context.lineTo(width, bottom);
-    context.stroke();
+  private drawVoltGrid(top: number, [low, high]: readonly [number, number]): [string, number][] {
+    const { theme, analogHeight } = this;
+    this.rule(Math.round(top + analogHeight) - 0.5, theme.line);
     const labels: [string, number][] = [];
-    if (laneHeight < 64) return labels;
-
-    const padding = lanePadding(laneHeight);
-    const step = niceStep((high - low) / Math.max(2, Math.floor(laneHeight / 30)));
+    if (analogHeight < 64) return labels;
+    const padding = lanePadding(analogHeight);
+    const step = niceStep((high - low) / Math.max(2, Math.floor(analogHeight / 30)));
     for (let n = Math.ceil(low / step); n * step <= high + 1e-9; n++) {
-      const y = Math.round(top + padding + (laneHeight - 2 * padding) * (1 - (n * step - low) / (high - low))) + 0.5;
-      context.strokeStyle = theme.grid;
-      context.beginPath();
-      context.moveTo(0, y);
-      context.lineTo(width, y);
-      context.stroke();
+      const y = Math.round(top + padding + (analogHeight - 2 * padding) * (1 - (n * step - low) / (high - low))) + 0.5;
+      this.rule(y, theme.grid);
       if (y - top >= 14) labels.push([(n * step).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0), y - 1]);
     }
     return labels;
   }
 
-  private drawPen(store: SampleStore, lane: number, view: View, y: (code: number) => number, laneHeight: number): void {
+  private drawPen(store: SampleStore, lane: number, view: View, y: (code: number) => number): void {
     const seconds = Math.min(store.latest, view.end);
     const code = store.at(seconds)?.codes[lane];
     if (code === null || code === undefined) return;
     const { context, theme, plotWidth } = this;
     const x = (1 - (view.end - seconds) / view.span) * plotWidth;
     context.beginPath();
-    context.arc(x, y(code), laneHeight < 40 ? 2.75 : 4, 0, Math.PI * 2);
+    context.arc(x, y(code), this.analogHeight < 40 ? 2.75 : 4, 0, Math.PI * 2);
     context.fillStyle = theme.trace;
     context.strokeStyle = theme.surface;
     context.lineWidth = 2;
@@ -251,38 +297,142 @@ export class Chart {
     context.fill();
   }
 
-  private drawCursor(view: View): void {
+  // --- digital lines ------------------------------------------------------------------------------
+
+  /** Two fixed levels. The area below a high level is tinted, so that a short pulse stands out. */
+  private drawDigital(
+    store: SampleStore, bit: number, top: number, view: View, rate: number, columns: number, shift: number | null,
+  ): void {
+    const { context, theme, digitalHeight, plotWidth } = this;
+    const padding = Math.min(12, digitalHeight * 0.22);
+    const high = top + padding;
+    const low = top + digitalHeight - padding;
+    this.rule(Math.round(top + digitalHeight) - 0.5, theme.grid);
+    const line = new Path2D();
+    const area = new Path2D();
+    if (shift === null) {
+      const start = view.end - view.span;
+      let previous = { seconds: -Infinity, x: 0, y: 0 };
+      store.visit(start, view.end, (seconds, run, i) => {
+        const levels = run.levels(i);
+        if (levels === null) return;
+        const x = ((seconds - start) / view.span) * plotWidth;
+        const y = levels & bit ? high : low;
+        if (seconds - previous.seconds > 1.5 / rate) {
+          line.moveTo(x, y);
+        } else {
+          // The level is known at the samples. Between two of them the line keeps the older one.
+          if (previous.y !== y) line.lineTo(x, previous.y);
+          line.lineTo(x, y);
+          if (previous.y === high) area.rect(previous.x, high, x - previous.x, low - high);
+        }
+        previous = { seconds, x, y };
+      });
+    } else {
+      const { lows, highs } = this.digital;
+      let previous: number | null = null;
+      for (let column = 0; column < columns; column++) {
+        const [wasLow, wasHigh] = [(lows[column] & bit) !== 0, (highs[column] & bit) !== 0];
+        if (!wasLow && !wasHigh) {
+          previous = null;
+          continue;
+        }
+        const x = column + shift;
+        if (wasHigh) area.rect(x - 0.5, high, 1, low - high);
+        // A slot with both levels has a change in it: the line goes to the other level.
+        const y: number = wasHigh && wasLow ? (previous === high ? low : high) : wasHigh ? high : low;
+        if (previous === null) line.moveTo(x, y);
+        else if (previous !== y) line.lineTo(x, previous);
+        line.lineTo(x, y);
+        previous = y;
+      }
+    }
+    context.fillStyle = theme.fill;
+    context.fill(area);
+    context.strokeStyle = theme.trace;
+    context.lineWidth = 1.5;
+    context.lineJoin = 'miter';
+    context.stroke(line);
+  }
+
+  // --- time ---------------------------------------------------------------------------------------
+
+  private drawTimeGrid(view: View): { x: number; text: string }[] {
     const { context, theme, height, plotWidth } = this;
-    const x = ((this.cursor! - (view.end - view.span)) / view.span) * plotWidth;
-    if (x < 0 || x > plotWidth) return;
+    const step = niceStep((view.span * 90) / plotWidth);
+    const start = view.end - view.span;
+    const marks: { x: number; text: string }[] = [];
+    context.lineWidth = 1;
+    context.strokeStyle = theme.grid;
+    context.beginPath();
+    for (let n = Math.max(0, Math.ceil(start / step)); n * step <= view.end; n++) {
+      const x = Math.round(((n * step - start) / view.span) * plotWidth) + 0.5;
+      context.moveTo(x, 0);
+      context.lineTo(x, height);
+      marks.push({ x, text: clockLabel(n * step, step) });
+    }
+    context.stroke();
+    return marks;
+  }
+
+  private drawCursor(view: View): void {
+    const { context, theme, height } = this;
+    const x = this.cursorX(view);
+    if (x === null) return;
     context.strokeStyle = theme.cursor;
     context.lineWidth = 1;
     context.beginPath();
     context.moveTo(Math.round(x) + 0.5, 0);
-    context.lineTo(Math.round(x) + 0.5, height - AXIS_HEIGHT);
+    context.lineTo(Math.round(x) + 0.5, height);
     context.stroke();
+  }
+
+  private cursorX(view: View): number | null {
+    if (this.cursor === null) return null;
+    const x = ((this.cursor - (view.end - view.span)) / view.span) * this.plotWidth;
+    return x < 0 || x > this.plotWidth ? null : x;
+  }
+
+  private drawAxis(view: View, marks: { x: number; text: string }[]): void {
+    const { axisContext: context, theme, axisWidth, plotWidth } = this;
+    context.fillStyle = theme.surface;
+    context.fillRect(0, 0, axisWidth, AXIS_HEIGHT);
+    context.strokeStyle = theme.line;
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(0, 0.5);
+    context.lineTo(axisWidth, 0.5);
+    context.stroke();
+    context.font = FONT;
+    context.textBaseline = 'middle';
+    context.textAlign = 'center';
+    context.fillStyle = theme.label;
+    const cursor = this.cursorX(view);
+    for (const { x, text } of marks) {
+      const behindTag = cursor !== null && Math.abs(x - cursor) < 56;
+      if (x > 18 && x < plotWidth - 8 && !behindTag) context.fillText(text, x, AXIS_HEIGHT / 2 + 1);
+    }
+    if (cursor === null) return;
     const text = `${this.cursor!.toFixed(3)} s`;
-    context.font = '500 11px "IBM Plex Mono", monospace';
     const wide = context.measureText(text).width + 12;
-    const left = Math.min(Math.max(0, x - wide / 2), this.width - wide);
+    const left = Math.min(Math.max(0, cursor - wide / 2), axisWidth - wide);
     context.fillStyle = theme.cursor;
     context.beginPath();
-    context.roundRect(left, height - AXIS_HEIGHT + 3, wide, AXIS_HEIGHT - 6, 4);
+    context.roundRect(left, 3, wide, AXIS_HEIGHT - 6, 4);
     context.fill();
     context.fillStyle = theme.surface;
     context.textAlign = 'left';
-    context.textBaseline = 'middle';
-    context.fillText(text, left + 6, height - AXIS_HEIGHT / 2 + 1);
+    context.fillText(text, left + 6, AXIS_HEIGHT / 2 + 1);
   }
 
-  private resize(): void {
-    // More than two device pixels in a CSS pixel cost time and are hard to see.
-    const ratio = Math.min(2, devicePixelRatio);
-    this.width = this.canvas.clientWidth;
-    this.height = this.canvas.clientHeight;
-    this.canvas.width = Math.round(this.width * ratio);
-    this.canvas.height = Math.round(this.height * ratio);
-    this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  private rule(y: number, colour: string): void {
+    const { context } = this;
+    context.lineWidth = 1;
+    context.strokeStyle = colour;
+    context.beginPath();
+    context.moveTo(0, y);
+    context.lineTo(this.width, y);
+    context.stroke();
   }
 
   private readTheme(): void {
@@ -293,7 +443,7 @@ export class Chart {
       return getComputedStyle(probe).color;
     };
     this.theme = {
-      trace: read('--trace'), grid: read('--grid'), line: read('--line'), label: read('--ink-3'),
+      trace: read('--trace'), fill: read('--trace-fill'), grid: read('--grid'), line: read('--line'), label: read('--ink-3'),
       cursor: read('--ink'), surface: read('--paper'),
     };
     probe.remove();

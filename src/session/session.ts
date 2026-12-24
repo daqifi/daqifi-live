@@ -199,7 +199,7 @@ export class Session {
       this.available.digital = Array.from({ length: INPUT_COUNT }, () => UNAVAILABLE.firmware);
       return;
     }
-    this.available.digital = [];
+    const reasons: (string | null)[] = [];
     for (let line = 0; line < INPUT_COUNT; line++) {
       // The queue answers after the query, so its reply also tells that the query has none.
       this.lines = [];
@@ -207,11 +207,12 @@ export class Session {
       const answered = await this.until(() => this.lines.some(isError), LINE_REPLY_MS);
       const direction = this.lines.find(isFlag);
       const refused = answered && scpiError(this.lines.find(isError)!)!.code !== 0;
-      this.available.digital.push(
+      reasons.push(
         refused ? UNAVAILABLE.owned : direction === undefined ? UNAVAILABLE.silent : direction === '1' ? UNAVAILABLE.output : null,
       );
       if (!answered) await this.untilQuiet(REPLY_MS);
     }
+    this.available.digital = reasons;
   }
 
   // --- recording ----------------------------------------------------------------------------------

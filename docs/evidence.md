@@ -1,9 +1,26 @@
-# What the proof of concept showed
+# What we know, and from where
 
-A proof of concept ran on 2026-12-23. It is evidence for the [slice specifications](../model/slices/) and has not been moved into this repository.
+## The demo in this repository, with the simulated board only
+
+These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
+
+| Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 10 s | no | 60 | 10% | 0 |
+| 16 | 10 s | no | 60 | 14% | 0 |
+| 16 | 10 s | 4 times | 60 | 23% | 0 |
+| 16 | 1 s | 4 times | 60 | 27% | 0 |
+| 16 | 10 s | 6 times | 60 | 35% | 0 |
+
+- A slowed-down processor is a hint about a small laptop, and not a measurement of one.
+- No run of this repository has used a real board.
+
+## The proof of concept
+
+A proof of concept ran on 2026-12-23. It is evidence for the [slice specifications](../model/slices/). The demo reuses parts of its code.
 Check these numbers again with the code of this repository before you publish any of them.
 
-## With a real board
+### With a real board
 
 One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
@@ -20,7 +37,7 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 - Four restarts and three reconnections worked.
 - The 10-minute counter run drew 78 frames per second on average. Other runs drew 120. The reason is unknown.
 
-## With the simulated board only
+### With the simulated board only
 
 - The page drew 60 frames per second with 16 inputs while Chrome slowed the processor down four and six times. This is a hint about a small laptop and not a measurement of one.
 - A page that was blocked for five seconds at 16 inputs and 4,921 Hz lost nothing. After six seconds, 919 samples were lost, and the page and the board counted the same number.
@@ -29,17 +46,17 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 - A recording of 1.8 million samples became a CSV file of 224 MB in 2.3 seconds.
 - The demo also ran in test builds of Firefox 137 and WebKit 18.4.
 
-## Known faults of the proof of concept
+### Known faults
 
 - It sent a stop command as soon as it connected. That ends an SD card recording without a question. See [Connect a board](../model/slices/connect-board.md).
 - It left the command echo off and the inputs on. See [Release the board](../model/slices/release-board.md).
-- It discarded the oldest samples when memory was full. See [Stop a full recording](../model/slices/stop-full-recording.md).
+- It discarded the oldest samples when memory was full. The code of this repository stops instead. See [Stop a full recording](../model/slices/stop-full-recording.md).
 
 ## Not tested
 
 - A Chromebook, Windows or Linux.
 - A browser that a school or a company manages.
-- Digital lines. The decoder read them from test files that Google.Protobuf wrote. The page ignored them, and no board sent them.
+- Digital lines from a real board. The decoder read them from test files that Google.Protobuf wrote. The simulated board sends them as the firmware source describes.
 - The accuracy of the voltages.
 - Firmware versions other than 3.10.0, and more than one board.
 - A computer that sleeps during a recording.

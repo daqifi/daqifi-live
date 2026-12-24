@@ -98,6 +98,13 @@ test('INV-049, INV-051: the reason for the end is shown, unless the person stopp
   assert.doesNotMatch(endText(lossy), /complete/);
 });
 
+test('INV-058: samples that arrived too late are named, and are no loss', () => {
+  const full = recording({ late: 40 });
+  full.end(MEMORY_FULL);
+  assert.match(endText(full), /40 samples arrived too late and are not in the recording/);
+  assert.equal(fact(full, 'Lost'), 'None');
+});
+
 test('INV-022: a recording with paused monitoring says so while it runs', () => {
   const made = recording();
   Object.assign(made.setup, { monitoringPaused: true });

@@ -105,7 +105,7 @@ test('the status reply decodes, whole or cut anywhere', () => {
   }
 });
 
-test('volts follow the formula of the board', () => {
+test('INV-028: volts follow the range and the calibration that the board reports', () => {
   const [status] = collect([statusReply]).statuses;
   const { gain, offset } = voltsPerCode(status, 3);
   assert.ok(Math.abs(2048 * gain + offset - (2.5 * 1.003 - 0.006)) < 1e-6);

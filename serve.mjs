@@ -1,4 +1,4 @@
-// Serves dist/ on localhost, which browsers accept as secure enough for Web Serial.
+// Serves dist/ on localhost.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 

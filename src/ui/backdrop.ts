@@ -1,10 +1,10 @@
-import { Noise, signals } from '../sim/signals.ts';
+import { analogSignals, Noise } from '../sim/signals.ts';
 
 /** The welcome screen's moving strips: three of the demo's signals. Returns the function that stops them. */
 export function runBackdrop(canvas: HTMLCanvasElement): () => void {
   const context = canvas.getContext('2d')!;
   const noise = new Noise();
-  const strips = [signals[0], signals[2], signals[3]];
+  const strips = [analogSignals[0], analogSignals[2], analogSignals[3]];
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame = 0;
 

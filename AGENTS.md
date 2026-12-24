@@ -35,4 +35,15 @@ em_cli validate model/model.em --strict
 em_cli render model/model.em -o model/model.svg
 ```
 
-The SVG contains the text of the slice documents. Render it after every change to the model or a slice, and commit both together. When the first tests land, add `em_cli coverage model/model.em --tests tests --strict` here and in CI.
+The SVG contains the text of the slice documents. Render it after every change to the model or a slice, and commit both together. Then check the code:
+
+```sh
+npm ci
+npm run check
+npm test
+npm run test:browser
+em_cli coverage model/model.em --tests tests --strict
+```
+
+The browser tests use the Chrome of your computer. Set `BROWSER` to `firefox` or `webkit` for the others, after `npx playwright-core install firefox webkit`.
+`npm run measure` prints the frame rate and the losses at the highest load. `npm run measure -- soak 30` runs until memory is full. Both use the simulated board.

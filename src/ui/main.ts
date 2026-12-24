@@ -1,20 +1,25 @@
 import './style.css';
-import { type CsvColumn, csvParts } from '../data/csv.ts';
-import { SampleStore } from '../data/store.ts';
-import { BoardClient, type LossReport, MISSING, type StreamSession } from '../device/client.ts';
-import { voltsPerCode } from '../protocol/status.ts';
-import { signals } from '../sim/signals.ts';
+import { startDemo } from '../session/demo.ts';
+import type { Choice } from '../session/inputs.ts';
+import type { Recording } from '../session/recording.ts';
+import { Session } from '../session/session.ts';
+import { analogSignals, digitalSignals } from '../sim/signals.ts';
 import { SimulatedTransport } from '../transport/simulated.ts';
-import { type Transport, TransportError } from '../transport/transport.ts';
-import { webSerial, WebSerialTransport } from '../transport/web-serial.ts';
+import { TransportError } from '../transport/transport.ts';
 import { runBackdrop } from './backdrop.ts';
-import { Chart, type Scale, type View } from './chart.ts';
+import { Chart, type Scale } from './chart.ts';
+import { save, SaveError } from './save.ts';
+import { boardText, endText, facts, hertz, notes, rateChoices, unavailableText } from './text.ts';
+import { TimeWindow } from './window.ts';
 
-/** The most memory a recording may take. A classroom Chromebook has 4 GB for everything. */
-const RECORDING_BYTES = 256 * 1024 * 1024;
-const RATES = [1, 10, 50, 100, 250, 500, 1000, 2000, 5000, 10_000];
 const SPANS = [1, 2, 5, 10, 30, 60];
-const INPUTS = 16;
+const BANKS = [{ id: 'analog', prefix: 'AI', title: 'Analog' }, { id: 'digital', prefix: 'DIO', title: 'Digital' }] as const;
+const EVERY = 0xffff;
+
+/** The most memory that the samples may take. A smaller one, to see the page stop: ?memoryMB=1 */
+const LIMIT_MB = 256;
+const askedMb = Number(new URLSearchParams(location.search).get('memoryMB'));
+const limitBytes = (askedMb > 0 && askedMb < LIMIT_MB ? askedMb : LIMIT_MB) * 1024 * 1024;
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -23,198 +28,70 @@ const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', 
   made.textContent = text;
   return made;
 };
-const whole = new Intl.NumberFormat('en-US');
 
-const chart = new Chart($<HTMLCanvasElement>('plot'));
-const view: View = { end: 0, span: 5 };
+let session: Session | null = null;
+/** The recording that the strips show. */
+let shown: Recording | null = null;
 
-let client: BoardClient | null = null;
-let store: SampleStore | null = null;
-/** The recording on screen: the stream that runs, or the last one. */
-let recording: { session: StreamSession; names: string[]; startedAt: number; loss: LossReport | null; saved: boolean } | null = null;
-let running = false;
-/** The strip moves with the newest sample. A drag or a scroll lets go of it. */
-let following = true;
-let mask = 0b1111;
-let hz = 100;
-/** The highest rate for the inputs chosen, with and without the board's readings of itself. */
-let limits = { normal: 0, fast: 0 };
-let limitsPending = false;
-/** The inputs changed while the board was asked about the ones before. */
-let limitsStale = false;
+const chart = new Chart($('strips'), $<HTMLCanvasElement>('plot'), $<HTMLCanvasElement>('axis'));
+const time = new TimeWindow(chart, $<HTMLCanvasElement>('plot'), () => shown, () => render(), () => readAloud());
 
-// --- connection -----------------------------------------------------------------------------------
-
-async function connect(transport: Transport): Promise<void> {
-  const next = new BoardClient(transport, {
-    onSample: (seconds, values) => store!.append(seconds, values),
-    onClosed: (reason) => onClosed(reason),
-  });
-  document.body.dataset.state = 'busy';
-  try {
-    const status = await next.connect();
-    client = next;
-    $('board-name').textContent = next.simulated ? 'Demo board' : status.name || 'Nyquist 1';
-    $('board-detail').textContent = next.simulated ? 'Simulated signals' : `Firmware ${status.firmware} · ${status.serial.slice(-6)}`;
-    document.body.classList.toggle('simulated', next.simulated);
-    showScope();
-    await updateLimits();
-  } catch (error) {
-    document.body.dataset.state = 'welcome';
-    throw error;
-  }
-}
-
-function showScope(): void {
-  stopBackdrop();
-  document.body.dataset.state = 'connected';
-  $('welcome').hidden = true;
-  $('scope').hidden = false;
-  $('board').hidden = $('disconnect').hidden = false;
-  $('empty').textContent = 'Choose the inputs and a rate, then press Start.';
-}
-
-function onClosed(reason: string | null): void {
-  running = false;
-  client = null;
-  if (reason !== null && document.body.dataset.state === 'connected') {
-    toast(`${reason} ${store && store.length > 0 ? 'The recording is still here: you can save it.' : ''}`);
-    document.body.dataset.state = 'lost';
-  }
-  refresh();
-}
-
-/** A recording of real signals that only this page has. */
-const unsaved = (): boolean =>
-  store !== null && store.length > 0 && !recording?.saved && !document.body.classList.contains('simulated');
-
-async function leave(): Promise<void> {
-  if (unsaved() && !confirm('Disconnect and lose this recording? It is not saved.')) return;
-  await client?.disconnect();
-  recording = store = null;
-  $('gutter').replaceChildren();
-  $('welcome').hidden = false;
-  $('scope').hidden = $('board').hidden = $('disconnect').hidden = true;
-  document.body.classList.remove('simulated');
-  document.body.dataset.state = 'welcome';
-  stopBackdrop = runBackdrop($<HTMLCanvasElement>('backdrop'));
-  refresh();
-}
-
-// --- recording ------------------------------------------------------------------------------------
-
-async function updateLimits(): Promise<void> {
-  if (!client || mask === 0) {
-    limits = { normal: 0, fast: 0 };
-  } else {
-    limits = { fast: await client.configure(mask, true), normal: await client.configure(mask, false) };
-    if (hz > limits.fast) hz = limits.fast;
-  }
-  refresh();
-}
-
-async function start(): Promise<void> {
-  const board = client!;
-  const channels = Array.from({ length: INPUTS }, (_, i) => i).filter((i) => mask & (1 << i));
-  await board.configure(mask, hz > limits.normal);
-  store = null; // give the memory of the last recording back before the next one asks for it
-  store = new SampleStore(channels.length, RECORDING_BYTES);
-  view.end = 0;
-  following = true;
-  chart.setLanes(channels.map((channel) => voltsPerCode(board.status!, channel)));
-  const names = channels.map((channel) => (board.simulated ? signals[channel].name : ''));
-  buildGutter(channels, names);
-  $('empty').textContent = '';
-  const session = await board.start(mask, hz);
-  recording = { session, names, startedAt: performance.now(), loss: null, saved: false };
-  running = true;
-}
-
-async function stop(): Promise<void> {
-  running = false;
-  recording!.loss = await client!.stop();
-}
-
-function buildGutter(channels: number[], names: string[]): void {
-  $('gutter').replaceChildren(...channels.map((channel, i) => {
-    const row = element('div', 'lane');
-    const label = element('span', 'lane-name', names[i]);
-    label.title = names[i];
-    row.append(element('b', '', `AI${channel}`), label, element('output', '', '–'));
-    return row;
-  }));
-}
-
-function columns(): CsvColumn[] {
-  return recording!.session.channels.map((channel, i) => ({
-    heading: recording!.names[i] ? `AI${channel} ${recording!.names[i]}, simulated (V)` : `AI${channel} (V)`,
-    ...chart.lanes[i],
-  }));
-}
-
-async function save(): Promise<void> {
-  const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-');
-  const suggestedName = `daqifi-${document.body.classList.contains('simulated') ? 'demo-' : ''}${stamp}.csv`;
-  const parts = csvParts(store!, columns());
-  if (window.showSaveFilePicker) {
-    // Written straight to the file, so that a long recording is never in memory twice.
-    const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description: 'CSV table', accept: { 'text/csv': ['.csv'] } }] });
-    const file = await handle.createWritable();
-    for (const part of parts) await file.write(part);
-    await file.close();
-  } else {
-    const encoder = new TextEncoder();
-    const link = element('a');
-    link.href = URL.createObjectURL(new Blob([...parts].map((part) => encoder.encode(part)), { type: 'text/csv' }));
-    link.download = suggestedName;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-  }
-  recording!.saved = true;
-}
-
-// --- controls -------------------------------------------------------------------------------------
+// --- actions --------------------------------------------------------------------------------------
 
 /** Runs one action at a time. A click while the board is still busy with the last one does nothing. */
 let busy = false;
 async function act(action: () => Promise<void>): Promise<void> {
   if (busy) return;
   busy = true;
-  refresh();
+  render();
   try {
     await action();
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') return; // the save dialog was closed
-    if (!(error instanceof TransportError)) console.error(error);
-    toast(error instanceof TransportError ? error.message : 'Something went wrong. Disconnect the board, then connect it again.');
+    report(error);
   } finally {
     busy = false;
-    refresh();
+    render();
   }
 }
 
-/** The board needs a moment to say what it allows. Clicks that come in that time count too. */
-function chooseInputs(next: number): void {
-  mask = next;
-  if (limitsPending) {
-    limitsStale = true;
-    refresh();
-    return;
-  }
-  void act(async () => {
-    limitsPending = true;
-    try {
-      do {
-        limitsStale = false;
-        await updateLimits();
-      } while (limitsStale);
-    } finally {
-      limitsPending = false;
-    }
+function report(error: unknown): void {
+  const known = error instanceof TransportError || error instanceof SaveError;
+  if (!known) console.error(error);
+  toast(known ? error.message : 'Something went wrong. Reload the page to start again.');
+}
+
+async function openDemo(): Promise<void> {
+  const source = URL.createObjectURL(new Blob([BOARD_WORKER_SOURCE], { type: 'text/javascript' }));
+  const demo = new Session(new SimulatedTransport(new Worker(source)), {
+    limitBytes,
+    labels: { analog: analogSignals.map(({ name }) => name), digital: digitalSignals.map(({ name }) => name) },
+    onChange: () => render(),
   });
+  session = demo;
+  try {
+    await startDemo(demo);
+    $('plot').focus({ preventScroll: true });
+  } catch (error) {
+    session = null;
+    await demo.close();
+    throw error;
+  } finally {
+    URL.revokeObjectURL(source);
+  }
 }
 
-function choices<T extends string | number>(
+async function leave(): Promise<void> {
+  await session!.close();
+  session = shown = null;
+}
+
+function choose(change: Partial<Choice>): void {
+  session!.choose({ ...session!.choice, ...change }).catch(report);
+}
+
+// --- controls -------------------------------------------------------------------------------------
+
+function radios<T extends string | number>(
   id: string, options: readonly (readonly [T, string])[], current: T, choose: (value: T) => void,
 ): void {
   $(id).append(...options.map(([value, text]) => {
@@ -231,94 +108,180 @@ function choices<T extends string | number>(
 }
 
 function buildControls(): void {
-  choices('span', SPANS.map((span) => [span, `${span} s`] as const), view.span, (span) => {
-    view.span = span;
+  radios('span', SPANS.map((span) => [span, `${span} s`] as const), time.view.span, (span) => {
+    time.view.span = span;
   });
-  choices<Scale>('scale', [['full', '0–5 V'], ['fit', 'Fit']], 'full', (scale) => {
+  radios<Scale>('scale', [['full', '0–5'], ['fit', 'Fit']], 'full', (scale) => {
     chart.scale = scale;
   });
-  $('pins').append(...Array.from({ length: INPUTS }, (_, i) => {
-    const label = element('label', 'pin');
-    const input = element('input');
-    input.type = 'checkbox';
-    input.addEventListener('change', () => chooseInputs(mask ^ (1 << i)));
-    label.append(input, element('i'), element('span', '', `AI${i}`));
-    return label;
-  }));
-  $('all').addEventListener('click', () => chooseInputs(2 ** INPUTS - 1));
-  $('none').addEventListener('click', () => chooseInputs(0));
-  $('rate').addEventListener('change', () => {
-    hz = Number($<HTMLSelectElement>('rate').value);
-    refresh();
-  });
-  $('run').addEventListener('click', () => void act(running ? stop : start));
-  $('save').addEventListener('click', () => void act(save));
-  $('disconnect').addEventListener('click', () => void act(leave));
-  $('live').addEventListener('click', () => {
-    following = true;
-    refresh();
-  });
-  $('demo').addEventListener('click', () => void act(startDemo));
-
-  const serial = webSerial();
-  const connectButton = $<HTMLButtonElement>('connect');
-  if (serial) {
-    $('support').textContent = 'The browser asks which device this page may use.';
-    connectButton.addEventListener('click', () => void act(async () => {
-      const transport = await WebSerialTransport.pick(serial);
-      if (transport) await connect(transport);
+  for (const { id, prefix, title } of BANKS) {
+    const all = element('button', 'quiet', 'All');
+    const none = element('button', 'quiet', 'None');
+    all.addEventListener('click', () => choose({ [id]: EVERY }));
+    none.addEventListener('click', () => choose({ [id]: 0 }));
+    all.setAttribute('aria-label', `All ${title.toLowerCase()} inputs`);
+    none.setAttribute('aria-label', `No ${title.toLowerCase()} inputs`);
+    const pins = element('div', 'pins');
+    pins.append(...Array.from({ length: 16 }, (_, i) => {
+      const label = element('label', 'pin');
+      const input = element('input');
+      input.type = 'checkbox';
+      input.addEventListener('change', () => choose({ [id]: session!.choice[id] ^ (1 << i) }));
+      label.append(input, element('i'), element('span', '', `${prefix}${i}`));
+      return label;
     }));
-  } else {
-    connectButton.disabled = true;
-    $('support').textContent = 'This browser cannot open USB serial devices. Chrome, Edge and Firefox on a computer can. The demo works here.';
+    const buttons = element('div', 'bank-all');
+    buttons.append(all, none);
+    $(id).append(element('h3', '', title), pins, buttons);
   }
+  $('rate').addEventListener('change', () => {
+    session!.requestedHz = Number($<HTMLSelectElement>('rate').value);
+    render();
+  });
+  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : session!.start())));
+  $('save').addEventListener('click', () => void act(async () => {
+    if (await save(shown!)) toast(shown!.saved === 'yes' ? 'The recording is saved.' : 'The download started.');
+  }));
+  $('leave').addEventListener('click', () => void act(leave));
+  $('live').addEventListener('click', () => time.follow());
+  $('demo').addEventListener('click', () => void act(openDemo));
 }
 
-async function startDemo(): Promise<void> {
-  const source = URL.createObjectURL(new Blob([BOARD_WORKER_SOURCE], { type: 'text/javascript' }));
-  hz = 1000;
-  await connect(new SimulatedTransport(new Worker(source)));
-  URL.revokeObjectURL(source);
-  await start();
-}
+// --- the page around the strips -------------------------------------------------------------------
 
-function refresh(): void {
-  const connected = client !== null;
+let stopBackdrop: (() => void) | null = null;
+
+/** Shows the state of the session. It runs after each change, and not for each sample. */
+function render(): void {
+  // The start page stays until the board has told what it is.
+  const open = session !== null && session.available.digital.length > 0;
+  $('welcome').hidden = open;
+  $('scope').hidden = $('board').hidden = $('bar-end').hidden = !open;
+  if (open) stopBackdrop?.();
+  stopBackdrop = open ? null : stopBackdrop ?? runBackdrop($<HTMLCanvasElement>('backdrop'));
+  $<HTMLButtonElement>('demo').disabled = busy;
+  if (!open || !session) return;
+
+  if (session.recording !== shown && session.recording) show(session.recording);
+  const { phase, choice, available, limits, requestedHz, simulated } = session;
+  const { name, detail } = boardText(session);
+  $('board-name').textContent = name;
+  $('board-detail').textContent = detail;
+  $('simulated').hidden = !simulated;
+
+  const running = phase === 'recording' || phase === 'stopping';
   const run = $<HTMLButtonElement>('run');
   run.classList.toggle('running', running);
   run.querySelector('span')!.textContent = running ? 'Stop' : 'Start';
-  run.disabled = busy || !connected || mask === 0;
-  for (const [i, input] of [...$('pins').querySelectorAll('input')].entries()) input.checked = (mask & (1 << i)) !== 0;
-  const locked = running || busy || !connected;
-  $<HTMLFieldSetElement>('terminals').disabled = locked && !limitsPending;
+  run.disabled = busy || phase === 'closed' || (!running && (choice.analog | choice.digital) === 0);
+
+  const locked = phase !== 'idle';
+  $<HTMLFieldSetElement>('terminals').disabled = locked;
+  for (const { id } of BANKS) {
+    for (const [i, pin] of [...$(id).querySelectorAll<HTMLLabelElement>('.pin')].entries()) {
+      const reason = available[id][i] ?? null;
+      const input = pin.querySelector('input')!;
+      input.checked = (choice[id] & (1 << i)) !== 0;
+      input.disabled = reason !== null;
+      pin.title = reason ?? '';
+    }
+  }
+  const reasons = BANKS.flatMap(({ id, prefix }) => unavailableText(prefix, available[id]));
+  $('reasons').hidden = reasons.length === 0;
+  $('reasons').replaceChildren(...reasons.map((reason) => element('li', '', reason)));
 
   const rate = $<HTMLSelectElement>('rate');
-  rate.disabled = locked || limits.fast === 0;
-  const rates = [...RATES.filter((value) => value < limits.fast), limits.fast].filter((value) => value > 0);
-  if (!rates.includes(hz) && hz < limits.fast) rates.push(hz);
-  rate.replaceChildren(...rates.sort((a, b) => a - b).map((value) => {
-    const option = element('option', '', value === limits.fast ? `${whole.format(value)} Hz (maximum)` : `${whole.format(value)} Hz`);
-    option.value = String(value);
-    option.selected = value === hz;
+  rate.disabled = locked || !limits;
+  rate.replaceChildren(...rateChoices(limits, requestedHz).map((hz) => {
+    const option = element('option', '', `${hertz(hz)}${hz === limits!.paused ? ' (maximum)' : ''}`);
+    option.value = String(hz);
+    option.selected = hz === requestedHz;
     return option;
   }));
 
-  $<HTMLButtonElement>('save').disabled = busy || running || !store || store.length === 0;
-  $<HTMLButtonElement>('disconnect').disabled = busy;
-  $<HTMLButtonElement>('connect').disabled = busy || !webSerial();
-  $<HTMLButtonElement>('demo').disabled = busy;
-  for (const input of $('span').querySelectorAll('input')) input.checked = input.value === String(view.span);
-  $('live').hidden = !running || following;
-  $('note').textContent = noteText(connected);
+  $<HTMLButtonElement>('save').disabled = busy || !shown?.ended;
+  $<HTMLButtonElement>('leave').disabled = busy;
+  $('live').hidden = !running || time.following;
+  $('empty').hidden = shown !== null;
+  renderFacts();
 }
 
-function noteText(connected: boolean): string {
-  if (!connected) return '';
-  if (running) return 'Stop to change the inputs or the rate.';
-  if (mask === 0) return 'Choose at least one input.';
-  if (hz > limits.normal && limits.normal > 0) return `Above ${whole.format(limits.normal)} Hz the board pauses its own voltage and temperature checks.`;
-  if (store && store.length > 0 && !recording?.saved) return 'Start replaces this recording. Save it first to keep it.';
-  return '';
+/** Puts a new recording on the strips. */
+function show(recording: Recording): void {
+  shown = recording;
+  const lane = (kind: string, name: string, label: string): HTMLElement => {
+    const row = element('div', kind);
+    const text = element('span', 'label', label);
+    text.title = label;
+    row.append(element('b', '', name), text, element('output', '', '–'));
+    return row;
+  };
+  const { analog, digital } = recording.setup;
+  const lines = element('div', 'lines');
+  lines.append(...digital.map(({ name, label }) => lane('line', name, label)));
+  $('gutter').replaceChildren(...analog.map(({ name, label }) => lane('lane', name, label)), ...(digital.length > 0 ? [lines] : []));
+  chart.show(recording);
+  time.reset();
+}
+
+function renderFacts(): void {
+  setText($('note'), notes(session!).join(' '));
+  if (!shown) return $('facts').replaceChildren();
+  const items = facts(shown);
+  const list = $('facts');
+  if (list.childElementCount !== items.length) {
+    list.replaceChildren(...items.map(() => {
+      const item = element('div');
+      item.append(element('dt'), element('dd'));
+      return item;
+    }));
+  }
+  for (const [i, { name, value, state = '' }] of items.entries()) {
+    const item = list.children[i] as HTMLElement;
+    item.dataset.state = state;
+    setText(item.firstElementChild!, name);
+    setText(item.lastElementChild!, value);
+  }
+  setText($('ended'), endText(shown));
+  $('ended').hidden = endText(shown) === '';
+}
+
+/** A screen reader repeats a text that is written again, also when it is the same. */
+function setText(target: Element, text: string): void {
+  if (target.textContent !== text) target.textContent = text;
+}
+
+/** The value of each input at a time, in the order of the strips. */
+function valuesAt(recording: Recording, seconds: number): { seconds: number; values: string[] } {
+  const { analog, digital } = recording.setup;
+  const sample = recording.store.at(seconds)!;
+  const missing = '–';
+  return {
+    seconds: sample.seconds,
+    values: [
+      ...analog.map(({ gain, offset }, i) => (sample.codes[i] === null ? missing : (sample.codes[i] * gain + offset).toFixed(3))),
+      ...digital.map(({ channel }) => (sample.levels === null ? missing : sample.levels & (1 << channel) ? 'High' : 'Low')),
+    ],
+  };
+}
+
+function showValues(recording: Recording): void {
+  const { values } = valuesAt(recording, chart.cursor ?? time.view.end);
+  for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) setText(output, values[i] ?? '');
+}
+
+let readTimer = 0;
+/** Tells a screen reader the time and the values, once the reading line stays in one place. */
+function readAloud(): void {
+  clearTimeout(readTimer);
+  readTimer = window.setTimeout(() => {
+    if (!shown || chart.cursor === null) return;
+    const { seconds, values } = valuesAt(shown, chart.cursor);
+    const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
+    const units = shown.setup.analog.length;
+    $('reading').textContent = `${seconds.toFixed(3)} seconds. ${names.map((name, i) =>
+      `${name} ${values[i] === '–' ? 'missing' : `${values[i]}${i < units ? ' volts' : ''}`}`).join(', ')}.`;
+  }, 400);
 }
 
 let toastTimer = 0;
@@ -331,175 +294,26 @@ function toast(message: string): void {
   }, 9000);
 }
 
-// --- moving through the recording -----------------------------------------------------------------
-
-function letGo(): void {
-  if (!following) return;
-  following = false;
-  refresh();
-}
-
-function moveTo(end: number): void {
-  const first = store!.earliest + Math.min(view.span, store!.latest - store!.earliest);
-  view.end = Math.min(store!.latest, Math.max(first, end));
-  if (running && view.end >= store!.latest) following = true;
-  else letGo();
-  refresh();
-}
-
-function buildGestures(): void {
-  const plot = $<HTMLCanvasElement>('plot');
-  let drag: { x: number; end: number } | null = null;
-  plot.addEventListener('pointerdown', (event) => {
-    if (!store) return;
-    drag = { x: event.offsetX, end: view.end };
-    plot.setPointerCapture(event.pointerId);
-  });
-  plot.addEventListener('pointermove', (event) => {
-    if (!store) return;
-    if (drag && Math.abs(event.offsetX - drag.x) > 2) {
-      chart.cursor = null;
-      moveTo(drag.end - ((event.offsetX - drag.x) / chart.plotWidth) * view.span);
-    } else if (!drag) {
-      pointer = event.offsetX;
-    }
-  });
-  for (const end of ['pointerup', 'pointercancel'] as const) {
-    plot.addEventListener(end, () => {
-      drag = null;
-    });
-  }
-  plot.addEventListener('pointerleave', () => {
-    pointer = null;
-  });
-  plot.addEventListener('wheel', (event) => {
-    if (!store) return;
-    event.preventDefault();
-    moveTo(view.end + ((event.deltaX || event.deltaY) / chart.plotWidth) * view.span);
-  }, { passive: false });
-  plot.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (step === undefined || !store) return;
-    event.preventDefault();
-    if (event.shiftKey) moveTo(view.end + step * view.span * 0.25);
-    else pointer = Math.min(chart.plotWidth, Math.max(0, (pointer ?? chart.plotWidth) + step * 8));
-  });
-  plot.addEventListener('blur', () => {
-    pointer = null;
-  });
-}
-
 // --- drawing --------------------------------------------------------------------------------------
 
-/** Where the pointer or the keyboard put the reading line, in pixels. */
-let pointer: number | null = null;
 let previousFrame = 0;
-let previousReadout = 0;
-/** For measurements: how long the script part of each frame took. */
-const frameCosts = new Float32Array(600);
-let frames = 0;
+let previousText = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const elapsed = Math.min(0.25, (now - previousFrame) / 1000);
   previousFrame = now;
-  if (!store || store.length === 0) return;
-  const began = performance.now();
-  if (following) {
-    // Bytes arrive in lumps. The strip moves with the clock and is pulled gently to the newest sample.
-    const target = store.latest;
-    view.end = !running || Math.abs(target - view.end) > 0.5 ? target : view.end + elapsed + (target - view.end - elapsed) * 0.08;
-  }
-  const rate = recording?.session.clock.rate || hz;
-  chart.cursor = pointer === null ? null : store.at(chart.timeAt(pointer, view))?.seconds ?? null;
-  chart.draw(store, view, rate, following);
-  if (now - previousReadout > 100 || pointer !== null) {
-    previousReadout = now;
-    showValues();
-    showStatus();
-  }
-  frameCosts[frames++ % frameCosts.length] = performance.now() - began;
-}
-
-function showValues(): void {
-  const { codes } = store!.at(chart.cursor ?? Math.min(view.end, store!.latest))!;
-  for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) {
-    const { gain, offset } = chart.lanes[i];
-    const code = codes[i];
-    output.textContent = code === null || code === undefined ? '–' : (code * gain + offset).toFixed(3);
+  if (!shown || shown.samples === 0) return;
+  time.advance(elapsed, shown.store.latest, !shown.ended);
+  chart.cursor = time.reading === null ? null : shown.store.at(chart.timeAt(time.reading, time.view))!.seconds;
+  chart.draw(time.view, time.following);
+  if (time.reading !== null || now - previousText > 100) showValues(shown);
+  if (now - previousText > 100) {
+    previousText = now;
+    renderFacts();
   }
 }
 
-function showStatus(): void {
-  const { session, loss } = recording ?? {};
-  if (!session || !store) return;
-  const missing = loss ? Math.max(loss.missing, loss.boardDropped) : session.clock.missed;
-  const problems = missing + session.rejected;
-  const capacity = SampleStore.capacitySeconds(store.channels, RECORDING_BYTES, session.clock.rate || hz);
-  const items: [string, string, string?][] = [
-    ['Time', duration(store.latest)],
-    ['Samples', whole.format(session.samples)],
-    problems === 0 ? ['Lost', 'None', 'good'] : ['Lost', whole.format(problems), 'bad'],
-    ['Rate', `${whole.format(Math.round(session.clock.rate * 10) / 10)} Hz`],
-    store.evicted > 0
-      ? ['Kept', `last ${duration(store.latest - store.earliest)}`, 'warn']
-      : ['Room left', duration(Math.max(0, capacity - store.latest))],
-  ];
-  const footer = $('status');
-  if (footer.childElementCount !== items.length) {
-    footer.replaceChildren(...items.map(() => {
-      const item = element('span', 'stat');
-      item.append(element('span'), element('b'));
-      return item;
-    }));
-  }
-  for (const [i, [name, value, state = '']] of items.entries()) {
-    const item = footer.children[i] as HTMLElement;
-    item.dataset.state = state;
-    item.firstElementChild!.textContent = name;
-    item.lastElementChild!.textContent = value;
-  }
-}
-
-function duration(seconds: number): string {
-  const total = Math.floor(seconds);
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  const hours = Math.floor(total / 3600);
-  return `${hours > 0 ? `${hours}:` : ''}${hours > 0 ? pad(Math.floor(total / 60) % 60) : Math.floor(total / 60)}:${pad(total % 60)}`;
-}
-
-// The browser asks before it closes a page that holds a recording of real signals.
-addEventListener('beforeunload', (event) => {
-  if (unsaved()) event.preventDefault();
-});
-
-/** What the measurements read. Nothing on the page uses it. */
-Object.assign(window, {
-  daqifiPoc: {
-    read: () => ({
-      running, samples: recording?.session.samples ?? 0, bytes: recording?.session.bytes ?? 0,
-      missed: recording?.session.clock.missed ?? 0, rejected: recording?.session.rejected ?? 0, loss: recording?.loss ?? null,
-      stored: store?.length ?? 0, evicted: store?.evicted ?? 0, storeBytes: store?.bytes ?? 0,
-      behind: store && recording ? performance.now() - recording.startedAt - store.latest * 1000 : 0,
-      frames, frameCosts: [...frameCosts.subarray(0, Math.min(frames, frameCosts.length))],
-    }),
-    runs: () => store!.runs(),
-    rate: () => recording!.session.clock.rate,
-    last: () => store?.at(store.latest)?.codes.map((code) => code ?? MISSING),
-    demo: (inputs: number, rate: number, span: number) => act(async () => {
-      mask = 2 ** inputs - 1;
-      await startDemo();
-      await stop();
-      await updateLimits();
-      hz = Math.min(rate, limits.fast);
-      view.span = span;
-      await start();
-    }),
-  },
-});
-
-let stopBackdrop = runBackdrop($<HTMLCanvasElement>('backdrop'));
 buildControls();
-buildGestures();
-refresh();
+render();
 requestAnimationFrame(frame);
