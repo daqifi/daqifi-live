@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test, type TestContext } from 'node:test';
+import { build } from 'esbuild';
 import * as playwright from 'playwright-core';
+import type { SimulatedBoard } from '../../src/sim/board.ts';
 
 // Runs the built page in a real browser: Chrome, or the one that BROWSER names (firefox or webkit).
 const url = new URL('../../dist/index.html', import.meta.url).href;
 const engine = (process.env.BROWSER ?? 'chrome') as 'chrome' | 'firefox' | 'webkit';
 let browser: playwright.Browser;
+let fakeSerial = '';
 
 before(async () => {
+  const { outputFiles } = await build({ entryPoints: ['tests/browser/fake-serial.ts'], bundle: true, write: false, format: 'iife' });
+  fakeSerial = outputFiles[0].text;
   browser = engine === 'chrome' ? await playwright.chromium.launch({ channel: 'chrome' }) : await playwright[engine].launch();
 });
 after(() => browser.close());
@@ -38,6 +43,23 @@ async function openDemo(t: TestContext, options?: Parameters<typeof open>[1]): P
   return page;
 }
 
+/** The page in a browser with Web Serial and a board that is plugged in. */
+const openWithBoard = (t: TestContext, setup: object = {}, options: Parameters<typeof open>[1] = {}): Promise<Page> =>
+  open(t, { ...options, init: `window.serialSetup = ${JSON.stringify(setup)}; ${fakeSerial}` });
+async function connect(page: Page): Promise<void> {
+  await page.click('#connect');
+  await page.waitForSelector('#run:visible');
+  await highestRate(page, /Hz/);
+}
+type Port = { board: SimulatedBoard; isOpen: boolean; unplug(): void };
+const onBoard = <T>(page: Page, read: (port: Port) => T): Promise<T> =>
+  page.evaluate(`(${read.toString()})(window.port)`) as Promise<T>;
+const dialog = async (page: Page): Promise<{ title: string; answers: string[] }> => {
+  await page.waitForSelector('#dialog[open]');
+  return { title: await page.locator('#dialog-title').innerText(), answers: await page.locator('#dialog-answers button').allInnerTexts() };
+};
+const answer = (page: Page, name: string): Promise<void> => page.click(`#dialog-answers button:text-is("${name}")`);
+
 const facts = async (page: Page): Promise<Record<string, string>> => Object.fromEntries(
   await page.locator('#facts div').evaluateAll((items) => items.map((item) => [...item.children].map((part) => part.textContent!))));
 const samples = async (page: Page): Promise<number> => Number((await facts(page)).Samples?.replaceAll(',', '') ?? 0);
@@ -55,8 +77,8 @@ async function stop(page: Page): Promise<void> {
 const checked = (page: Page, bank: string): Promise<number> => page.locator(`#${bank} input:checked`).count();
 const note = (page: Page): Promise<string> => page.locator('#note').innerText();
 /** Waits until the board has given the highest rate for the chosen inputs. */
-const highestRate = (page: Page, text: string): Promise<unknown> =>
-  page.waitForFunction((want) => document.querySelector('#rate option:last-child')?.textContent === want, text);
+const highestRate = (page: Page, text: string | RegExp): Promise<unknown> =>
+  page.locator('#rate option').last().filter({ hasText: text }).waitFor({ state: 'attached' });
 
 // In Firefox a page that opens can take the keyboard focus from another one.
 const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
@@ -330,5 +352,148 @@ test('the page', { concurrency }, async (t) => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
     const [badge, save] = [(await page.locator('#simulated').boundingBox())!, (await page.locator('#save').boundingBox())!];
     assert.ok(badge.x + badge.width <= save.x, 'the badge is on the save button');
+  });
+
+  // --- a board on USB ---
+  void t.test('INV-004, INV-005, INV-043: connect a board, record, save and disconnect', async (t) => {
+    const page = await openWithBoard(t, { mask: 0b101, digitalPort: true });
+    const before = await onBoard(page, (port) => port.board.settings);
+    await connect(page);
+    assert.equal(await page.locator('#board').innerText().then((text) => text.replace(/\s+/g, ' ')), 'Nyquist 1 On USB · Firmware 3.10.0 · 000001');
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], [2, 0]);
+    await page.selectOption('#rate', '1000');
+    await page.click('#run');
+    await recorded(page, 500);
+    await stop(page);
+    assert.equal((await facts(page)).Lost, 'None');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    assert.match(download.suggestedFilename(), /^daqifi-(?!simulated)/);
+    const text = await readFile((await download.path())!, 'utf8');
+    assert.match(text, /^time_s,AI0 \(V\),AI2 \(V\)\r\n/);
+    // The browser does not say if a download was completed, so the page asks.
+    await page.click('#leave');
+    assert.equal((await dialog(page)).title, 'This recording is not saved');
+    await answer(page, 'Disconnect and discard');
+    await page.waitForSelector('#welcome:visible');
+    assert.equal(await page.locator('#board').isVisible(), false);
+    assert.deepEqual(await onBoard(page, (port) => port.board.settings), before);
+    assert.equal(await onBoard(page, (port) => port.isOpen), false);
+  });
+
+  void t.test('INV-021, INV-042: an unsaved recording is lost only with permission', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 50);
+    // While it runs, too.
+    await page.click('#leave');
+    assert.deepEqual((await dialog(page)).answers, ['Keep the recording', 'Disconnect and discard']);
+    await page.keyboard.press('Escape');
+    const count = await samples(page);
+    await recorded(page, count + 50);
+    await stop(page);
+    const kept = await samples(page);
+    await page.click('#run');
+    assert.deepEqual((await dialog(page)).answers, ['Keep the recording', 'Replace the recording']);
+    await answer(page, 'Keep the recording');
+    assert.equal(await samples(page), kept);
+    const asked = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const question = await asked;
+    assert.equal(question.type(), 'beforeunload');
+    await question.dismiss();
+    await page.click('#run');
+    await answer(page, 'Replace the recording');
+    await page.waitForSelector('#run.running');
+    await page.waitForFunction((old) => {
+      const item = [...document.querySelectorAll('#facts div')].find((one) => one.firstElementChild!.textContent === 'Samples');
+      return Number(item!.lastElementChild!.textContent!.replaceAll(',', '')) < old;
+    }, kept);
+  });
+
+  void t.test('INV-009, INV-012: a recording to the SD card stops only with permission', async (t) => {
+    const page = await openWithBoard(t, { stream: 'sd', sdLogging: true });
+    await page.click('#connect');
+    assert.deepEqual(await dialog(page), {
+      title: 'This board is recording to its SD card', answers: ['Leave it alone', 'Stop the recording and connect'],
+    });
+    await answer(page, 'Leave it alone');
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual(await onBoard(page, (port) => [port.board.streaming, port.isOpen]), [true, false]);
+    await page.click('#connect');
+    await dialog(page);
+    await answer(page, 'Stop the recording and connect');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await onBoard(page, (port) => port.board.streaming), false);
+    // INV-054
+    await page.click('#leave');
+    await page.waitForSelector('#dialog[open]');
+    assert.match(await page.locator('#dialog-text').innerText(), /SD card was on before\. It is off now/);
+    await answer(page, 'Close');
+  });
+
+  void t.test('INV-045, INV-046, INV-047: the cable comes loose', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 50);
+    await onBoard(page, (port) => port.unplug());
+    await page.waitForSelector('#again:visible');
+    const kept = await samples(page);
+    assert.ok(kept >= 50);
+    assert.equal(await page.locator('#board-name').innerText(), 'No board connected');
+    assert.equal(await page.locator('body').innerText().then((text) => text.split('unplugged').length - 1), 1);
+    assert.match((await facts(page)).Lost, /no count from the board/);
+    assert.equal(await page.locator('#save').isEnabled(), true);
+    await page.click('#again');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await samples(page), kept, 'the old recording stays until the next one');
+    assert.equal(await page.locator('#board-name').innerText(), 'Nyquist 1');
+    await highestRate(page, /Hz/);
+    await page.click('#run');
+    await answer(page, 'Keep the recording');
+    assert.equal(await samples(page), kept);
+    // Nothing of it is left after the person lets it go.
+    await page.click('#leave');
+    await answer(page, 'Disconnect and discard');
+    await connect(page);
+    assert.deepEqual([await page.locator('#ended').isVisible(), await page.locator('#facts div').count()], [false, 0]);
+    assert.deepEqual([await page.locator('#plot').isVisible(), await page.locator('#gutter').isVisible()], [false, false]);
+    assert.equal(await page.locator('#empty').innerText(), 'Choose the inputs and a rate, then press Start.');
+  });
+
+  void t.test('INV-012, INV-013: each refusal has its own text, and a closed prompt has none', async (t) => {
+    for (const [setup, title, link] of [
+      [{ prompt: 'blocked' }, 'A setting of this browser blocks USB devices', /^https:\/\/chromeenterprise\.google\//],
+      [{ heldByAnotherProgram: true }, 'Another program uses this board', null],
+      [{ model: 'Nq3' }, 'This board is a Nyquist 3', /^https:\/\/daqifi\.com\//],
+      [{ firmware: '3.4.4', reportsRates: false }, 'The firmware of this board is too old', /^https:\/\/daqifi\.com\//],
+    ] as const) {
+      const page = await openWithBoard(t, setup);
+      await page.click('#connect');
+      assert.equal((await dialog(page)).title, title);
+      if (link) assert.match((await page.locator('#dialog-link').getAttribute('href'))!, link);
+      else assert.equal(await page.locator('#dialog-link').isVisible(), false);
+      await answer(page, 'Close');
+      await page.waitForSelector('#connect:enabled');
+    }
+    const page = await openWithBoard(t, { prompt: 'cancel' });
+    await page.click('#connect');
+    await page.waitForSelector('#connect:disabled');
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual([await page.locator('#dialog').isVisible(), await page.locator('#toast').isVisible()], [false, false]);
+  });
+
+  void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
+    const missing = await open(t, { init: 'delete Navigator.prototype.serial;' });
+    assert.equal(await missing.locator('#connect').isVisible(), false);
+    assert.match(await missing.locator('#hint').innerText(), /Chrome or Edge on a computer/);
+    assert.equal(await missing.locator('#demo').isEnabled(), true);
+    const insecure = await open(t);
+    const body = await readFile(new URL(url), 'utf8');
+    await insecure.route('http://plain.example/', (route) => route.fulfill({ contentType: 'text/html', body }));
+    await insecure.goto('http://plain.example/');
+    assert.match(await insecure.locator('#hint').innerText(), /secure address/);
+    assert.equal(await insecure.locator('#hint a').getAttribute('href'), 'https://live.daqifi.com');
   });
 });

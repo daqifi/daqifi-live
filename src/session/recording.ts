@@ -103,7 +103,7 @@ export class Recording {
   }
 
   /** Stores a sample. False = the bytes cannot be a sample of this recording. */
-  add(sample: Sample): boolean {
+  add(sample: Sample, now = Date.now()): boolean {
     const channels = this.setup.analog.length;
     const { values, count, mask, hasDigital } = sample;
     const short = count !== channels;
@@ -114,7 +114,7 @@ export class Recording {
       this.late++;
       return true;
     }
-    if (!this.clock.accepts(sample.ticks)) return false;
+    if (!this.clock.accepts(sample.ticks, now)) return false;
     if (this.store.room === 0) {
       this.endReason = MEMORY_FULL;
       this.late++;
@@ -123,7 +123,7 @@ export class Recording {
     let next = 0;
     for (let j = 0; j < channels; j++) this.values[j] = !short || mask & (1 << j) ? values[next++] : MISSING;
     if (short || (this.lines !== 0 && !hasDigital)) this.incomplete++;
-    this.store.append(this.clock.next(sample.ticks), this.values, hasDigital ? sample.digital : null);
+    this.store.append(this.clock.next(sample.ticks, now), this.values, hasDigital ? sample.digital : null);
     return true;
   }
 

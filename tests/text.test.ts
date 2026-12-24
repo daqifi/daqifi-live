@@ -45,7 +45,7 @@ test('INV-063: with a digital line, the page says which pulses are too short', (
 test('INV-004, INV-005: the header names the source, the firmware and the end of the serial number', () => {
   const board = { partNumber: 'Nq1', firmware: '3.10.0', serial: '7E28000000ABC123' } as BoardStatus;
   assert.deepEqual(boardText(session({ simulated: true, board })), { name: 'Demo board', detail: 'Firmware 3.10.0' });
-  assert.deepEqual(boardText(session({ simulated: false, board })), { name: 'Nyquist 1', detail: 'Firmware 3.10.0 · ABC123' });
+  assert.deepEqual(boardText(session({ simulated: false, board })), { name: 'Nyquist 1', detail: 'On USB · Firmware 3.10.0 · ABC123' });
 });
 
 test('INV-032, INV-035, INV-037: the counts of the loss stand apart, also after saving', () => {

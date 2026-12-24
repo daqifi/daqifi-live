@@ -2,14 +2,18 @@ import './style.css';
 import { startDemo } from '../session/demo.ts';
 import type { Choice } from '../session/inputs.ts';
 import type { Recording } from '../session/recording.ts';
+import { type Refusal, RefusalError } from '../session/refusal.ts';
 import { Session } from '../session/session.ts';
 import { analogSignals, digitalSignals } from '../sim/signals.ts';
 import { SimulatedTransport } from '../transport/simulated.ts';
 import { TransportError } from '../transport/transport.ts';
+import { pickPort, type SerialLike, WebSerialTransport } from '../transport/web-serial.ts';
 import { runBackdrop } from './backdrop.ts';
 import { Chart, type Scale } from './chart.ts';
 import { save, SaveError } from './save.ts';
-import { boardText, endText, facts, hertz, notes, rateChoices, unavailableText } from './text.ts';
+import {
+  boardText, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
+} from './text.ts';
 import { TimeWindow } from './window.ts';
 
 const SPANS = [1, 2, 5, 10, 30, 60];
@@ -73,16 +77,83 @@ async function openDemo(): Promise<void> {
     $('plot').focus({ preventScroll: true });
   } catch (error) {
     session = null;
-    await demo.close();
+    await demo.release();
     throw error;
   } finally {
     URL.revokeObjectURL(source);
   }
 }
 
+const serial = (navigator as { serial?: SerialLike }).serial;
+const noSupport = missingSupport({ secure: isSecureContext, serial: serial !== undefined });
+
+let connecting = false;
+
+/** Connects the board that the person chooses. The last recording stays on the screen until the next one starts. */
+async function connect(): Promise<void> {
+  let allowStopOf: Refusal | undefined;
+  try {
+    const port = await pickPort(serial!);
+    while (port !== null) {
+      connecting = true;
+      render();
+      const next = new Session(new WebSerialTransport(port), { limitBytes, onChange: () => render() });
+      try {
+        await next.open({ allowStopOf });
+      } catch (error) {
+        if (!(error instanceof RefusalError && error.canStop)) throw error;
+        connecting = false;
+        render();
+        if (!(await ask(refusalText(error)))) return;
+        allowStopOf = error.reason;
+        continue;
+      }
+      session = next;
+      return choose({ analog: next.analogFound });
+    }
+  } catch (error) {
+    if (!(error instanceof RefusalError)) throw error;
+    connecting = false;
+    await ask(refusalText(error));
+  } finally {
+    connecting = false;
+  }
+}
+
+/** Asks before real signals are lost that only this page has. */
+async function mayDiscard(action: string): Promise<boolean> {
+  return !shown?.irreplaceable || ask(discardQuestion(shown, action));
+}
+
+async function start(): Promise<void> {
+  if (await mayDiscard('Replace the recording')) await session!.start({ replaceUnsaved: true });
+}
+
 async function leave(): Promise<void> {
-  await session!.close();
+  if (!(await mayDiscard(session!.phase === 'closed' ? 'Discard the recording' : 'Disconnect and discard'))) return;
+  const text = releaseText(await session!.release());
   session = shown = null;
+  render();
+  if (text) await ask(text);
+}
+
+/** Shows a question. Resolves to true for the second answer, which is the one that changes something. */
+function ask({ title, text, link, answers }: Question): Promise<boolean> {
+  const dialog = $<HTMLDialogElement>('dialog');
+  $('dialog-title').textContent = title;
+  $('dialog-text').textContent = text;
+  $('dialog-link').hidden = !link;
+  $('dialog-link').textContent = link?.text ?? '';
+  $<HTMLAnchorElement>('dialog-link').href = link?.href ?? '';
+  $('dialog-answers').replaceChildren(...answers.map((answer, i) => {
+    const button = element('button', i === 0 ? 'primary' : '', answer);
+    button.addEventListener('click', () => dialog.close(String(i)));
+    button.autofocus = i === 0;
+    return button;
+  }));
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === '1'), { once: true }));
 }
 
 function choose(change: Partial<Choice>): void {
@@ -138,13 +209,29 @@ function buildControls(): void {
     session!.requestedHz = Number($<HTMLSelectElement>('rate').value);
     render();
   });
-  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : session!.start())));
+  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : start())));
   $('save').addEventListener('click', () => void act(async () => {
     if (await save(shown!)) toast(shown!.saved === 'yes' ? 'The recording is saved.' : 'The download started.');
   }));
   $('leave').addEventListener('click', () => void act(leave));
   $('live').addEventListener('click', () => time.follow());
   $('demo').addEventListener('click', () => void act(openDemo));
+  for (const id of ['connect', 'again']) $(id).addEventListener('click', () => void act(connect));
+  $('connect').hidden = noSupport !== null;
+  $('demo').classList.toggle('primary', noSupport !== null);
+  if (noSupport) {
+    $('hint').textContent = `${noSupport.text} `;
+    if (noSupport.link) {
+      const link = element('a', '', noSupport.link);
+      link.href = noSupport.link;
+      $('hint').append(link);
+    }
+  } else {
+    $('hint').textContent = 'No board here? The demo runs a simulated one on this page.';
+  }
+  window.addEventListener('beforeunload', (event) => {
+    if (shown?.irreplaceable) event.preventDefault();
+  });
 }
 
 // --- the page around the strips -------------------------------------------------------------------
@@ -159,7 +246,9 @@ function render(): void {
   $('scope').hidden = $('board').hidden = $('bar-end').hidden = !open;
   if (open) stopBackdrop?.();
   stopBackdrop = open ? null : stopBackdrop ?? runBackdrop($<HTMLCanvasElement>('backdrop'));
-  $<HTMLButtonElement>('demo').disabled = busy;
+  $<HTMLButtonElement>('demo').disabled = $<HTMLButtonElement>('connect').disabled = busy;
+  $('connect').textContent = connecting ? 'Connecting…' : 'Connect a board';
+  $('again').textContent = connecting ? 'Connecting…' : 'Connect again';
   if (!open || !session) return;
 
   if (session.recording !== shown && session.recording) show(session.recording);
@@ -168,6 +257,12 @@ function render(): void {
   $('board-name').textContent = name;
   $('board-detail').textContent = detail;
   $('simulated').hidden = !simulated;
+  const gone = phase === 'closed';
+  $('board').classList.toggle('gone', gone);
+  $('run').hidden = gone;
+  $('again').hidden = !gone;
+  $<HTMLButtonElement>('again').disabled = busy;
+  $('leave').textContent = simulated ? 'Leave demo' : gone ? 'Close' : 'Disconnect';
 
   const running = phase === 'recording' || phase === 'stopping';
   const run = $<HTMLButtonElement>('run');
@@ -204,6 +299,7 @@ function render(): void {
   $<HTMLButtonElement>('leave').disabled = busy;
   $('live').hidden = !running || time.following;
   $('empty').hidden = shown !== null;
+  $('chart').classList.toggle('blank', shown === null);
   renderFacts();
 }
 
@@ -227,7 +323,10 @@ function show(recording: Recording): void {
 
 function renderFacts(): void {
   setText($('note'), notes(session!).join(' '));
-  if (!shown) return $('facts').replaceChildren();
+  if (!shown) {
+    $('ended').hidden = true;
+    return $('facts').replaceChildren();
+  }
   const items = facts(shown);
   const list = $('facts');
   if (list.childElementCount !== items.length) {

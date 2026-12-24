@@ -39,9 +39,20 @@ const good = { missing: 0, damaged: 0, incomplete: 0, late: 0 };
 test('INV-024: time stays right when the counter of the board wraps', () => {
   const clock = new SampleClock(HZ, 1000);
   const first = 2 ** 32 - 5 * PERIOD;
-  const seconds = [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => clock.next((first + n * PERIOD) >>> 0));
+  const seconds = [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => clock.next((first + n * PERIOD) >>> 0, n));
   assert.deepEqual(seconds, [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => n / 1000));
   assert.equal(clock.missing, 2);
+});
+
+test('INV-024: a computer that slept for ten minutes leaves a gap of ten minutes', () => {
+  const recording = new Recording(setup({ digital: [] }));
+  const add = (n: number, now: number): boolean => recording.add(
+    { ticks: (1 + n * PERIOD) >>> 0, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, now);
+  // The samples come up to three seconds late, and the clock of the computer is set back by an hour.
+  for (const [n, now] of [[0, 0], [1, 1], [2, 2], [600_000, 603_000], [600_001, 603_000], [600_002, -3_000_000], [600_003, -3_000_000]]) {
+    assert.equal(add(n, now), true, `${n}`);
+  }
+  assert.deepEqual([recording.samples, recording.missing, recording.damaged, recording.store.latest], [7, 599_997, 0, 600.003]);
 });
 
 test('INV-023: missing samples are counted from the time stamps and not filled', () => {

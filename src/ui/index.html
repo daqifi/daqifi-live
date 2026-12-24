@@ -15,7 +15,7 @@
     <p class="board" id="board" hidden><b id="board-name"></b><span id="board-detail"></span><strong id="simulated" hidden>Simulated signals</strong></p>
     <div class="bar-end" id="bar-end" hidden>
       <button id="save" class="quiet">Save CSV</button>
-      <button id="leave" class="quiet">Leave demo</button>
+      <button id="leave" class="quiet">Disconnect</button>
     </div>
   </header>
 
@@ -23,15 +23,16 @@
     <canvas id="backdrop" aria-hidden="true"></canvas>
     <div class="welcome-text">
       <h2>See live signals from a Nyquist, right in your browser.</h2>
-      <p>The demo runs a simulated board on this page. Choose inputs, record and save, without a board and without installing anything.</p>
-      <div class="choices"><button id="demo" class="primary">Start the demo</button></div>
-      <p class="hint">This version has the demo only. Connecting a real board comes next.</p>
+      <p>Plug a Nyquist 1 into USB, choose inputs, record and save. There is nothing to install.</p>
+      <div class="choices"><button id="connect" class="primary">Connect a board</button><button id="demo">Start the demo</button></div>
+      <p class="hint" id="hint"></p>
     </div>
   </main>
 
   <main class="scope" id="scope" hidden>
     <div class="controls" role="toolbar" aria-label="Recording">
       <button id="run" class="run"><i aria-hidden="true"></i><span>Start</span></button>
+      <button id="again" class="primary" hidden>Connect again</button>
       <label class="field">Rate <select id="rate"></select></label>
       <div class="segments" id="span" role="radiogroup" aria-labelledby="span-name"><b id="span-name">Window</b></div>
       <div class="segments" id="scale" role="radiogroup" aria-labelledby="scale-name"><b id="scale-name">Volts</b></div>
@@ -60,6 +61,12 @@
     </footer>
     <p class="hidden" id="reading" aria-live="polite"></p>
   </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-text"></p>
+    <a id="dialog-link" target="_blank" rel="noreferrer"></a>
+    <div class="answers" id="dialog-answers"></div>
+  </dialog>
   <div class="toast" id="toast" role="alert" hidden></div>
   <!-- script -->
 </body>

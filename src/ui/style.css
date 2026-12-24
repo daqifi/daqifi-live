@@ -65,6 +65,7 @@ button.primary:hover:enabled, button.run:hover:enabled { background: var(--blue-
 .board { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
 #board-name { font-weight: 600; }
 #board-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--good); }
+#board.gone #board-name::before { background: var(--ink-3); }
 #board-detail { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
 #simulated { padding: 1px 8px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); font-weight: 600; font-size: 13px; }
 .bar-end { display: flex; gap: 4px; margin-left: auto; }
@@ -124,6 +125,7 @@ select:disabled { opacity: 0.6; }
 /* --- chart --- */
 .chart { position: relative; display: grid; grid-template: minmax(0, 1fr) 24px / var(--names) minmax(0, 1fr); --names: 190px; min-height: 0; border-radius: 8px; background: var(--paper); overflow: hidden; }
 .strips { grid-column: 1 / -1; display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-content: start; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.blank .strips, .blank .axis-start, .blank #axis { visibility: hidden; }
 .gutter { height: var(--strips-height); border-right: 1px solid var(--line); }
 .gutter:empty { border-right-color: transparent; }
 .axis-start { border: solid var(--line); border-width: 1px 1px 0 0; }
@@ -157,6 +159,13 @@ output { font: 500 14px/1.2 var(--mono); text-align: right; }
 .facts [data-state="bad"] dd::before { content: "! "; }
 .facts [data-state="warn"] dd { color: var(--warn); }
 .ended { padding-bottom: 2px; font-weight: 600; }
+
+.welcome .hint a, dialog a { color: var(--blue-deep); }
+dialog { width: min(500px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 16px 60px rgb(0 0 0 / 0.35); }
+dialog::backdrop { background: light-dark(rgb(16 33 44 / 0.4), rgb(0 0 0 / 0.6)); }
+dialog h2 { font-size: 20px; line-height: 1.25; text-wrap: balance; }
+dialog p { margin: 10px 0; color: var(--ink-2); }
+.answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 .toast { position: fixed; left: 50%; bottom: 52px; translate: -50% 0; max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 8px 28px rgb(0 0 0 / 0.28); }
 

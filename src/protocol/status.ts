@@ -74,7 +74,8 @@ export function decodeStatus(data: Uint8Array, start: number, end: number): Boar
       default: return null;
     }
   }
-  return cursor.pos === end ? status : null;
+  // Every board names its model. Text or noise can look like a message, but not like one with that.
+  return cursor.pos === end && status.partNumber !== '' ? status : null;
 }
 
 const text = (body: Uint8Array): string => new TextDecoder().decode(body);

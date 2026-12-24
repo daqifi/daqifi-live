@@ -1,9 +1,11 @@
 import { FrameDecoder } from '../protocol/frames.ts';
-import { Scpi, parseStats, scpiError } from '../protocol/scpi.ts';
+import { Scpi, STREAM_QUESTION, type StreamAnswer, findStreamAnswer, parseStats, scpiError } from '../protocol/scpi.ts';
 import { type BoardStatus, voltsPerCode } from '../protocol/status.ts';
 import { type Transport, TransportError } from '../transport/transport.ts';
 import { type AvailableInputs, availableMask, channelsOf, type Choice, INPUT_COUNT, sendsDigitalInTime, UNAVAILABLE } from './inputs.ts';
 import { Recording, STOPPED } from './recording.ts';
+import { type Refusal, RefusalError } from './refusal.ts';
+import { type Release, type Setting, SETTINGS, settingNames } from './settings.ts';
 
 /** The board's highest rates for the chosen inputs, with its monitoring on and with it paused. */
 export interface Limits {
@@ -32,6 +34,10 @@ const REPLY_MS = 2000;
 const FIRST_SAMPLE_MS = 2000;
 const LINE_REPLY_MS = 500;
 const STOP_MS = 3000;
+const ANSWER_MS = 500;
+/** A stop first lets the board close the file on its SD card. */
+const STOP_OTHER_MS = 10_000;
+const POWER_MS = 12_000;
 const QUIET_MS = 100;
 const QUIET_WAITS = 4;
 
@@ -61,7 +67,14 @@ export class Session {
   private readonly textDecoder = new TextDecoder('latin1');
 
   /** Text while commands are answered, samples while the board streams. The two never mix on USB. */
-  private reading: 'text' | 'samples' | 'nothing' = 'text';
+  private reading: 'text' | 'samples' | 'answer' | 'nothing' = 'text';
+  private answer: StreamAnswer | null = null;
+  /** The settings as the page found them, and those that it has written since. */
+  private readonly found = new Map<Setting, number>();
+  private readonly written = new Set<Setting>();
+  private sdLoggingFound = false;
+  /** Why the link was lost, or null. */
+  lostReason: string | null = null;
   private partial = '';
   private lines: string[] = [];
   /** How often data has arrived. */
@@ -69,7 +82,6 @@ export class Session {
   /** The board's last answer, between the samples, whether it streams. */
   private streaming: boolean | null = null;
   private wake: (() => void) | null = null;
-  private monitoringFound = true;
   /** Where samples go. It becomes `recording` when the first one arrives. */
   private target: Recording | null = null;
   private applying: Promise<void> | null = null;
@@ -107,38 +119,140 @@ export class Session {
     return this.limits !== null && this.monitoringFound && hz > this.limits.monitored;
   }
 
-  /** Opens the link and prepares the board, in the order that Daqifi.Core uses. */
-  async open(): Promise<void> {
+  /**
+   * Opens the link, looks at the board and prepares it. Another program can be at work on it, so the page
+   * changes nothing before it knows that. `allowStopOf` is the refusal that the person read and answered with
+   * permission to stop that stream.
+   */
+  async open({ allowStopOf }: { allowStopOf?: Refusal } = {}): Promise<void> {
     await this.transport.open({
       onData: (chunk) => this.onData(chunk),
       onClosed: (reason) => this.onClosed(reason),
     });
     try {
-      await this.send(Scpi.echoOff);
-      await this.untilQuiet(STOP_MS);
-      this.clearText();
-      // With SD logging on, the firmware would write each stream over the last recording on the card.
-      await this.send(Scpi.sdLoggingOff);
-      if ((await this.ask(Scpi.sdLoggingState, isFlag)) !== '0') {
-        throw new TransportError('The board did not confirm that its SD card recording is off.');
-      }
-      for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);
-      await this.command(Scpi.powerOn);
-      await this.command(Scpi.formatProtobuf);
-      await this.command(Scpi.streamToUsb);
-      this.monitoringFound = (await this.ask(Scpi.monitoringState, isFlag)) === '1';
-      await this.readStatus();
+      await this.endOtherStream(allowStopOf);
+      await this.identify();
+      await this.prepare();
       await this.readAvailableInputs();
+      if (this.isClosed()) throw new TransportError(LOST);
     } catch (error) {
+      if (this.isClosed()) throw new TransportError(LOST);
+      await this.restore();
       await this.transport.close();
       throw error;
     }
   }
 
-  /** Lets go of the board. */
-  async close(): Promise<void> {
-    await this.stop();
+  /** Looks for a stream that this page did not start, and stops it if that takes nothing from anyone. */
+  private async endOtherStream(allowed: Refusal | undefined): Promise<void> {
+    const heard = this.chunks;
+    const state = await this.askForStream(STOP_MS);
+    if (state === null && this.chunks === heard) throw new RefusalError('no answer');
+    if (state?.streaming === false) return;
+    const reason: Refusal | null = state === null ? 'stream in progress'
+      : state.target === 1 ? 'streaming over WiFi'
+      : state.sdLogging === false && state.target === 0 ? null
+      : state.sdLogging === null ? 'stream in progress' : 'recording to SD card';
+    if (reason !== null && reason !== allowed) throw new RefusalError(reason);
+    await this.send(Scpi.stop);
+    if ((await this.askForStream(STOP_OTHER_MS, (now) => !now.streaming)) === null) throw new RefusalError('stream in progress');
+  }
+
+  /** Asks until an answer is the one that is wanted. Null = none was, in this time. */
+  private async askForStream(limitMs: number, wanted: (now: StreamAnswer) => boolean = () => true): Promise<StreamAnswer | null> {
+    this.clearText();
+    this.answer = null;
+    this.reading = 'answer';
+    const arrived = (): boolean => this.answer !== null && wanted(this.answer);
+    // The first question can be lost: an old stream still fills the buffers of the board, or another program left
+    // half a command. Never send an empty line first, because that would run the half command.
+    for (let waited = 0; waited < limitMs && !arrived() && !this.isClosed(); waited += ANSWER_MS) {
+      await this.send(STREAM_QUESTION);
+      await this.until(arrived, ANSWER_MS);
+    }
+    const answer = arrived() ? (this.answer as StreamAnswer | null) : null;
+    if (answer?.streaming === false) await this.untilQuiet(REPLY_MS); // the answers to earlier questions
+    this.reading = 'text';
+    this.clearText();
+    return answer;
+  }
+
+  private async identify(): Promise<void> {
+    await this.readStatus();
+    const { partNumber, firmware } = this.board;
+    if (partNumber !== 'Nq1') throw new RefusalError('another model', partNumber.replace(/^Nq/, 'Nyquist '));
+    if ((await this.readHighestRate({ orZero: true })) === null) throw new RefusalError('firmware too old', firmware);
+  }
+
+  private async prepare(): Promise<void> {
+    for (const setting of settingNames) this.found.set(setting, Number(await this.ask(SETTINGS[setting].query, isNumber)));
+    // A stream to the card needs SD logging. That stays off, and the board then goes back to USB by itself.
+    if (this.found.get('target')! >= 2) this.found.set('target', 0);
+    this.sdLoggingFound = (await this.ask(Scpi.sdLoggingState, isNumber)) === '1';
+    // An error that another program left would look like the answer to the first change.
+    for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);
+    await this.write('echo', -1);
+    // With SD logging on, the firmware would write each stream over the last recording on the card.
+    await this.command(Scpi.sdLoggingOff).catch(() => {}); // the state tells, and the error is out of the queue
+    if ((await this.ask(Scpi.sdLoggingState, isNumber)) !== '0') throw new RefusalError('SD logging still on');
+    if (this.found.get('power') === 0) {
+      await this.write('power', 1);
+      const limit = performance.now() + REPLY_MS;
+      while ((await this.ask(Scpi.powerState, isNumber)) === '0' && performance.now() < limit) await this.untilQuiet(QUIET_MS);
+    }
+    await this.write('format', 0);
+    await this.write('target', 0);
+  }
+
+  /** The inputs that the board had when the page found it. */
+  get analogFound(): number {
+    return this.found.get('analog') ?? 0;
+  }
+
+  /** Lets go of the board, with the settings that it had before. */
+  async release(): Promise<Release> {
+    if (this.isClosed()) return { notRestored: [], sdLoggingTurnedOff: false };
+    await this.stop().catch(() => {});
+    await this.applying?.catch(() => {});
+    const notRestored = await this.restore();
     await this.transport.close();
+    return { notRestored, sdLoggingTurnedOff: this.sdLoggingFound };
+  }
+
+  /** Puts back each setting that the page has written, and reads it. Returns the names of those that are not back. */
+  private async restore(): Promise<string[]> {
+    const names: string[] = [];
+    if (this.mayStillStream) {
+      await this.endOldStream().catch(() => {});
+      if (this.mayStillStream) names.push('the stream, which can still run');
+    }
+    let unanswered = 0;
+    for (const setting of settingNames.filter((one) => this.written.has(one))) {
+      // Two in a row without an answer: the rest would only make the person wait.
+      if (this.isClosed() || unanswered === 2 || this.reading !== 'text') {
+        names.push(SETTINGS[setting].name);
+        continue;
+      }
+      try {
+        const { query } = SETTINGS[setting];
+        const found = this.found.get(setting)!;
+        if (Number(await this.ask(query, isNumber)) !== found) {
+          await this.write(setting, found);
+          if (Number(await this.ask(query, isNumber)) !== found) names.push(SETTINGS[setting].name);
+        }
+        unanswered = 0;
+      } catch (error) {
+        if (!(error instanceof TransportError)) throw error;
+        names.push(SETTINGS[setting].name);
+        unanswered++;
+      }
+    }
+    return names;
+  }
+
+  private async write(setting: Setting, value: number): Promise<void> {
+    this.written.add(setting);
+    await this.command(SETTINGS[setting].set(value), setting === 'power' && value === 0 ? POWER_MS : REPLY_MS);
   }
 
   // --- inputs and rate ----------------------------------------------------------------------------
@@ -177,22 +291,23 @@ export class Session {
   /** Sets the inputs on the board and asks how fast it can sample them. */
   private async readLimits({ analog, digital }: Choice): Promise<Limits | null> {
     this.limitUnknown = false;
-    await this.command(Scpi.enableAnalog(analog));
-    if (availableMask(this.available.digital) !== 0) await this.command(Scpi.digitalPort(digital !== 0));
+    await this.write('analog', analog);
+    if (availableMask(this.available.digital) !== 0) await this.write('digital', digital !== 0 ? 1 : 0);
     if (analog === 0 && digital === 0) return null;
-    await this.command(Scpi.monitoring(false));
+    await this.write('monitoring', 0);
     const paused = await this.readHighestRate();
-    await this.command(Scpi.monitoring(this.monitoringFound));
+    await this.write('monitoring', this.monitoringFound ? 1 : 0);
     const monitored = this.monitoringFound ? await this.readHighestRate() : paused;
     if (paused !== null && monitored !== null) return { paused, monitored };
     this.limitUnknown = true;
     return null;
   }
 
-  private async readHighestRate(): Promise<number | null> {
+  /** Null = the board did not give one. With no input it gives 0, which only `orZero` takes for an answer. */
+  private async readHighestRate({ orZero = false } = {}): Promise<number | null> {
     try {
       const hz: unknown = JSON.parse(await this.ask(Scpi.capabilities, (line) => line.startsWith('{'))).streaming?.current_max_rate_hz;
-      return typeof hz === 'number' && hz > 0 ? hz : null;
+      return typeof hz === 'number' && (hz > 0 || orZero) ? hz : null;
     } catch (error) {
       if (error instanceof TransportError || error instanceof SyntaxError) return null;
       throw error;
@@ -235,7 +350,7 @@ export class Session {
       if (!this.limits) throw new TransportError('Choose at least one input.');
       if (this.mayStillStream) await this.endOldStream();
       const pause = this.pausesMonitoring(this.requestedHz);
-      if (pause) await this.command(Scpi.monitoring(false));
+      if (pause) await this.write('monitoring', 0);
       try {
         await this.startStream(this.newRecording(pause));
       } catch (error) {
@@ -272,7 +387,7 @@ export class Session {
     this.reading = 'samples';
     await this.send(Scpi.start(this.requestedHz));
     if (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS)) return;
-    if (this.isClosed()) throw new TransportError('The connection to the board was lost.');
+    if (this.isClosed()) throw new TransportError(LOST);
     // No sample: the board refused, and its error queue says why.
     this.target = null;
     this.mayStillStream = !(await this.stopStream());
@@ -356,7 +471,7 @@ export class Session {
 
   private async resumeMonitoring(): Promise<void> {
     try {
-      await this.command(Scpi.monitoring(true));
+      await this.write('monitoring', 1);
       this.monitoringUnconfirmed = (await this.ask(Scpi.monitoringState, isFlag)) !== '1';
     } catch (error) {
       if (!(error instanceof TransportError)) throw error;
@@ -375,12 +490,17 @@ export class Session {
 
   // --- link ---------------------------------------------------------------------------------------
 
+  private get monitoringFound(): boolean {
+    return this.found.get('monitoring') !== 0;
+  }
+
   private isClosed(): boolean {
     return this.phase === 'closed';
   }
 
   private onClosed(reason: string | null): void {
     this.phase = 'closed';
+    this.lostReason = reason;
     this.decoder.finish();
     this.target?.end(reason ?? STOPPED);
     if (this.target) this.target.boardDropped = this.target.discardedAtStop = null;
@@ -394,6 +514,10 @@ export class Session {
     this.chunks++;
     if (this.reading === 'samples') {
       this.decoder.push(chunk);
+    } else if (this.reading === 'answer') {
+      this.partial += this.textDecoder.decode(chunk);
+      this.answer = findStreamAnswer(this.partial) ?? this.answer;
+      this.partial = this.partial.slice(-64); // an answer can come in two parts
     } else if (this.reading === 'text') {
       this.partial += this.textDecoder.decode(chunk);
       const parts = this.partial.split('\r\n');
@@ -408,23 +532,32 @@ export class Session {
     this.partial = '';
   }
 
-  private send(command: string): Promise<void> {
-    return this.transport.write(this.encoder.encode(`${command}\r\n`));
+  /** A board that has stopped reading would keep the page waiting for ever. */
+  private async send(command: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new TransportError(`The board did not take ${command}.`)), REPLY_MS);
+    });
+    try {
+      await Promise.race([this.transport.write(this.encoder.encode(`${command}\r\n`)), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Sends a query and returns the first line that `matches`. */
-  private async ask(query: string, matches: (line: string) => boolean): Promise<string> {
+  private async ask(query: string, matches: (line: string) => boolean, limitMs = REPLY_MS): Promise<string> {
     this.lines = [];
     await this.send(query);
     let answer: string | undefined;
-    if (await this.until(() => (answer = this.lines.find(matches)) !== undefined, REPLY_MS)) return answer!;
+    if (await this.until(() => (answer = this.lines.find(matches)) !== undefined, limitMs)) return answer!;
     throw new TransportError(`The board did not answer ${query}.`);
   }
 
   /** Sends a command that has no reply, and asks the error queue whether the board took it. */
-  private async command(command: string): Promise<void> {
+  private async command(command: string, limitMs = REPLY_MS): Promise<void> {
     await this.send(command);
-    const verdict = scpiError(await this.ask(Scpi.nextError, isError))!;
+    const verdict = scpiError(await this.ask(Scpi.nextError, isError, limitMs))!;
     if (verdict.code !== 0) throw new TransportError(`The board refused ${command}: ${verdict.text} (${verdict.code}).`);
   }
 
@@ -435,7 +568,7 @@ export class Session {
     const arrived = await this.until(() => this.board !== undefined, REPLY_MS);
     await this.untilQuiet(REPLY_MS); // the CR LF behind the frame
     this.reading = 'text';
-    if (!arrived) throw new TransportError('This device did not identify itself as a DAQiFi board.');
+    if (!arrived) throw new RefusalError('no answer');
   }
 
   /**
@@ -471,5 +604,7 @@ export class Session {
   }
 }
 
+const LOST = 'The connection to the board was lost.';
+const isNumber = (line: string): boolean => /^-?\d+$/.test(line);
 const isFlag = (line: string): boolean => line === '0' || line === '1';
 const isError = (line: string): boolean => !line.startsWith('**') && scpiError(line) !== null;

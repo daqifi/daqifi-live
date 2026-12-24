@@ -10,11 +10,15 @@ export class TestLink implements Transport {
   /** How long the board takes to answer. */
   latencyMs = 0;
   /** Commands that never reach the board. */
-  lose: RegExp | null = null;
+  lose: { test(command: string): boolean } | null = null;
   /** The next bytes from the board that never reach the page. */
   bytesToLose = 0;
   /** Keeps the bytes from the board waiting. */
   hold = false;
+  /** The transport takes nothing more, as when the board has stopped reading. */
+  stuck = false;
+  /** Whether the page has let go of the link. */
+  closed = false;
   /** Changes the reply with the counts of the board on its way to the page. */
   garble: ((text: string) => string) | null = null;
   private events: TransportEvents | null = null;
@@ -33,6 +37,7 @@ export class TestLink implements Transport {
   }
 
   async write(data: Uint8Array): Promise<void> {
+    if (this.stuck) return new Promise(() => {});
     const commands = new TextDecoder().decode(data).split('\r\n').filter((line) => line !== '');
     this.sent.push(...commands);
     setTimeout(() => {
@@ -47,6 +52,7 @@ export class TestLink implements Transport {
 
   cut(reason: string | null): void {
     clearInterval(this.timer);
+    this.closed = true;
     this.events?.onClosed(reason);
     this.events = null;
   }

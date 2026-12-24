@@ -15,7 +15,17 @@ These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recordin
 - One recording of 16 inputs and 16 lines ran until memory was full. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB, and the whole page took 532 MB. Later changes to the stop and to the drawing were not in that run.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
-- No run of this repository has used a real board.
+- No run of this repository has used a real board. The proof of concept did.
+
+## Connecting a board, with the simulated board only
+
+These checks are from 2026-12-23. The tests put a simulated board behind a stand-in for Web Serial. The simulator follows the source of firmware 3.10.0.
+
+- The page asks four questions on one line: `SYSTem:StreamData?;:SYSTem:STReam:INTerface?;:SYSTem:STORage:SD:ENAble?;:SYSTem:ECHO?`. The answers come back on one line, such as `1;0;0;1`. The page can find that line between the samples of a stream. The firmware source supports this. No board has been asked yet.
+- The page leaves a stream to the SD card or to WiFi alone until the person allows the stop. It stops a stream that goes to USB only.
+- After a release, the simulated board had its earlier inputs, digital port, monitoring, stream format, stream target, power state and echo.
+- The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
+- A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
 
 ## The proof of concept
 
@@ -63,3 +73,5 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 - Firmware versions other than 3.10.0, and more than one board.
 - A computer that sleeps during a recording.
 - The queries that detect an SD card recording before the first stop command.
+- The release of a board with the code of this repository.
+- A real SD card recording that the page stops. The text on the page says that the part up to the stop stays on the card. The firmware source closes the file at a stop.

@@ -29,7 +29,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await startDemo(session);
     assert.equal(session.phase, 'recording');
     await sleep(300);
-    await session.close();
+    await session.release();
     const { setup, samples, nothingLost } = session.recording!;
     assert.deepEqual([...setup.analog, ...setup.digital].map(({ name }) => name), ['AI0', 'AI1', 'AI2', 'AI3', 'DIO0']);
     assert.equal(setup.requestedHz, 1000);
@@ -79,7 +79,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.deepEqual(session.available.digital, Array(16).fill('needs firmware 3.10.0'));
     await session.choose({ analog: 1, digital: 1 });
     assert.deepEqual(session.choice, { analog: 1, digital: 0 });
-    assert.ok(!link.sent.some((command) => command.startsWith('DIO')));
+    assert.ok(!link.sent.some((command) => /^DIO:PORt:(ENAble \d|DIRection)/.test(command)));
   });
 
   // --- choose inputs ---
@@ -125,9 +125,9 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.stop();
     await session.choose({ analog: 1, digital: 0 });
     assert.equal(board.digitalPort, false);
-    await session.close();
+    await session.release();
     const digital = new Set(link.sent.filter((command) => command.startsWith('DIO')).map((command) => command.replace(/ \d+$/, '')));
-    assert.deepEqual([...digital].sort(), ['DIO:PORt:DIRection?', 'DIO:PORt:ENAble']);
+    assert.deepEqual([...digital].sort(), ['DIO:PORt:DIRection?', 'DIO:PORt:ENAble', 'DIO:PORt:ENAble?']);
   });
 
   it('INV-016: the inputs do not change while a recording runs', async () => {
@@ -136,7 +136,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await assert.rejects(session.choose({ analog: 3, digital: 0 }), /Stop the recording/);
     assert.deepEqual([session.choice.analog, board.mask], [1, 1]);
-    await session.close();
+    await session.release();
   });
 
   // --- rate and start ---
@@ -160,7 +160,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.choose({ analog: 0b1111, digital: 0 });
     assert.deepEqual(session.limits, { monitored: 8979, paused: 8979 });
     await session.start();
-    await session.close();
+    await session.release();
     assert.equal(board.monitoring, false);
   });
 
@@ -179,7 +179,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     assert.equal(session.phase, 'recording');
     assert.notEqual(session.recording, before);
-    await session.close();
+    await session.release();
   });
 
   it('INV-019: no sample within two seconds means that it did not start', async () => {
@@ -217,7 +217,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.stop();
     session.recording!.saved = 'yes';
     await session.start();
-    await session.close();
+    await session.release();
   });
 
   it('INV-021: simulated signals are replaced without a question', async () => {
@@ -226,7 +226,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     await session.start();
-    await session.close();
+    await session.release();
   });
 
   it('INV-022: a recording keeps its own settings when the next one is prepared', async () => {
@@ -354,7 +354,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       assert.ok(discardedAtStop > 50, `${discardedAtStop}`);
       assert.deepEqual([missing, nothingLost], [0, false]);
       assert.equal(samples + discardedAtStop, board.takenSamples, 'each sample counts once, also with digital lines');
-      await session.close();
+      await session.release();
     }
   });
 
@@ -370,7 +370,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       const recording = session.recording!;
       recording.saved = 'yes';
       assert.deepEqual([session.mayStillStream, recording.nothingLost, lossText(recording)], [false, false, text]);
-      await session.close();
+      await session.release();
     }
   });
 
@@ -389,7 +389,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       link.garble = (reply) => reply.replace(find, put);
       await stopped;
       assert.deepEqual([session.mayStillStream, lossText(session.recording!)], [false, text], put);
-      await session.close();
+      await session.release();
     }
   });
 
@@ -407,7 +407,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     assert.deepEqual([board.streaming, session.mayStillStream], [false, false]);
-    await session.close();
+    await session.release();
   });
 
   it('INV-019: a start without samples whose stop is lost gives that reason, also when monitoring was paused', async () => {
@@ -423,7 +423,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     assert.deepEqual([session.mayStillStream, board.monitoring], [false, true]);
-    await session.close();
+    await session.release();
   });
 
   it('a board that does not answer the stop: the recording is kept, and the page says so', async () => {
@@ -442,7 +442,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     link.lose = null;
     await session.start();
     assert.equal(session.mayStillStream, false);
-    await session.close();
+    await session.release();
   });
 
   // --- memory limit ---
@@ -538,7 +538,7 @@ test('INV-034: a page that hangs for a moment at the stop still takes the last s
       await stopped;
       const { samples, nothingLost } = session.recording!;
       assert.deepEqual([samples, nothingLost, session.mayStillStream], [board.takenSamples, true, false], `${hz} Hz, ${wait} ms, ${hang} ms`);
-      await session.close();
+      await session.release();
     }
   }
 });

@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { type Refusal, RefusalError } from '../src/session/refusal.ts';
+import { Session, type SessionOptions } from '../src/session/session.ts';
+import type { BoardState } from '../src/sim/board.ts';
+import { lossText } from '../src/ui/text.ts';
+import { TestLink } from './link.ts';
+
+function prepare(state: BoardState = {}, options: Partial<SessionOptions> = {}) {
+  const link = new TestLink(state);
+  const session = new Session(link, { limitBytes: 64 * 1024 * 1024, ...options });
+  return { link, session, board: link.board };
+}
+async function connect(state: BoardState = {}, options: Partial<SessionOptions> = {}) {
+  const prepared = prepare(state, options);
+  await prepared.session.open();
+  return prepared;
+}
+async function refused(session: Session, reason: Refusal, allow?: Refusal): Promise<RefusalError> {
+  let refusal: unknown;
+  await session.open({ allowStopOf: allow }).catch((error: unknown) => (refusal = error));
+  assert.ok(refusal instanceof RefusalError, String(refusal));
+  assert.equal(refusal.reason, reason);
+  return refusal;
+}
+const onlyQueries = (link: TestLink): boolean => link.sent.every((line) => line.split(';').every((unit) => unit.split(' ')[0].endsWith('?')));
+const stops = (link: TestLink): number => link.sent.filter((command) => command === 'SYSTem:StopStreamData').length;
+
+test('connecting, releasing and losing a board', { concurrency: true }, async (t) => {
+  const it = (name: string, run: () => Promise<void>): void => void t.test(name, run);
+
+  // --- connect ---
+  it('an idle Nyquist 1 connects, and reports its model, firmware and calibration', async () => {
+    const { session } = await connect();
+    const { partNumber, firmware, calM, calB } = session.board;
+    assert.deepEqual([partNumber, firmware, calM.length, calB.length], ['Nq1', '3.10.0', 16, 16]);
+    assert.equal(session.phase, 'idle');
+    await session.release();
+  });
+
+  it('INV-009: a recording to the SD card and a stream over WiFi are left alone, INV-011: and the port is released', async () => {
+    for (const [stream, sdLogging, reason] of [
+      ['sd', true, 'recording to SD card'], ['usb and sd', true, 'recording to SD card'], ['usb', true, 'recording to SD card'],
+      ['wifi', false, 'streaming over WiFi'], ['wifi', true, 'streaming over WiFi'],
+    ] as const) {
+      const { session, link, board } = prepare({ stream, sdLogging, mask: 0xffff });
+      const refusal = await refused(session, reason);
+      assert.deepEqual([refusal.canStop, board.streaming, board.sdLogging, onlyQueries(link), link.closed], [true, true, sdLogging, true, true], stream);
+    }
+  });
+
+  it('INV-009: with permission the page stops that stream and connects', async () => {
+    for (const [stream, sdLogging, reason] of [
+      ['sd', true, 'recording to SD card'], ['usb', true, 'recording to SD card'], ['wifi', false, 'streaming over WiFi'],
+    ] as const) {
+      const { session, link, board } = prepare({ stream, sdLogging });
+      await session.open({ allowStopOf: reason });
+      assert.deepEqual([board.streaming, board.sdLogging, stops(link), session.phase], [false, false, 1, 'idle'], stream);
+      await session.release();
+    }
+  });
+
+  it('INV-009: a permission is for the stream that the person was told about', async () => {
+    const { session, board, link } = prepare({ stream: 'sd', sdLogging: true });
+    await refused(session, 'recording to SD card', 'streaming over WiFi');
+    assert.deepEqual([board.streaming, stops(link)], [true, 0]);
+  });
+
+  it('a stream to USB only, from an earlier page, is stopped without a question', async () => {
+    for (const echo of [-1, 1]) {
+      const { session, board } = await connect({ stream: 'usb', mask: 0xffff, digitalPort: true, echo });
+      assert.deepEqual([board.streaming, session.phase], [false, 'idle']);
+      await session.choose({ analog: 1, digital: 0 });
+      await session.start();
+      await sleep(100);
+      await session.release();
+      assert.equal(session.recording!.nothingLost, true);
+    }
+  });
+
+  it('INV-009: samples from a stream with an unknown target are no reason to stop it', async () => {
+    const { session, link, board } = prepare({ stream: 'usb' });
+    link.lose = /INTerface\?/;
+    const from = performance.now();
+    const refusal = await refused(session, 'stream in progress');
+    assert.ok(performance.now() - from >= 2900);
+    assert.deepEqual([refusal.canStop, board.streaming, stops(link), link.closed], [true, true, 0, true]);
+  });
+
+  it('INV-009: with permission a stream with an unknown target is stopped too', async () => {
+    const { session, link, board } = prepare({ stream: 'usb' });
+    link.lose = { test: (command) => command.includes('INTerface?') && stops(link) === 0 };
+    await session.open({ allowStopOf: 'stream in progress' });
+    assert.deepEqual([board.streaming, session.phase], [false, 'idle']);
+    await session.release();
+  });
+
+  it('a board that stays silent for three seconds gives no answer', async () => {
+    const { session, link } = prepare();
+    link.lose = /./;
+    const refusal = await refused(session, 'no answer');
+    assert.deepEqual([refusal.canStop, link.closed], [false, true]);
+  });
+
+  it('half a command from another program neither runs nor spoils the first question', async () => {
+    const { session, board } = prepare({ monitoring: true });
+    board.receive(new TextEncoder().encode('CONFigure:ADC:OBDiag 0'));
+    await session.open();
+    assert.deepEqual([session.phase, board.monitoring], ['idle', true]);
+    await session.release();
+  });
+
+  it('INV-007: another model is refused by name, and nothing on it changes', async () => {
+    const { session, link, board } = prepare({ model: 'Nq3', echo: 1, power: 0 });
+    const before = board.settings;
+    const refusal = await refused(session, 'another model');
+    assert.equal(refusal.found, 'Nyquist 3');
+    assert.deepEqual([board.settings, onlyQueries(link), link.closed], [before, true, true]);
+  });
+
+  it('INV-052: firmware that reports no highest rate is refused with its version, and nothing on it changes', async () => {
+    const { session, link, board } = prepare({ firmware: '3.4.4', reportsRates: false });
+    const before = board.settings;
+    const refusal = await refused(session, 'firmware too old');
+    assert.equal(refusal.found, '3.4.4');
+    assert.deepEqual([board.settings, onlyQueries(link), link.closed], [before, true, true]);
+  });
+
+  it('INV-008: without a confirmation that SD logging is off there is no connection and no stream', async () => {
+    const { session, link, board } = prepare({ sdLogging: true, format: 1, echo: 1 });
+    board.cardBusy = true;
+    const before = board.settings;
+    await refused(session, 'SD logging still on');
+    assert.deepEqual([board.settings, link.closed], [before, true]);
+    assert.equal(link.sent.some((command) => command.includes('StartStreamData')), false);
+    const card = new Set(link.sent.flatMap((line) => line.split(/;:?/)).filter((command) => command.includes('STORage')));
+    assert.deepEqual([...card].sort(), ['SYSTem:STORage:SD:ENAble 0', 'SYSTem:STORage:SD:ENAble?']);
+  });
+
+  it('a board that goes away while the page connects is a lost connection', async () => {
+    const { session, link } = prepare();
+    link.latencyMs = 20;
+    setTimeout(() => link.cut('The board was unplugged or restarted.'), 100);
+    await assert.rejects(session.open(), /connection to the board was lost/);
+  });
+
+  // --- release ---
+  it('INV-010, INV-043: the board has all its earlier settings after the release', async () => {
+    for (const state of [
+      {}, { echo: 0, format: 2, mask: 0b1010, digitalPort: true, monitoring: false }, { power: 0, mask: 0 }, { stream: 'wifi', echo: -1 },
+    ] satisfies BoardState[]) {
+      const { session, board } = prepare(state);
+      const before = board.settings;
+      await session.open({ allowStopOf: 'streaming over WiFi' });
+      await session.choose({ analog: 0xffff, digital: 0 });
+      session.requestedHz = 4921;
+      await session.start();
+      await sleep(50);
+      const { notRestored, sdLoggingTurnedOff } = await session.release();
+      assert.deepEqual([board.settings, board.streaming, notRestored, sdLoggingTurnedOff], [before, false, [], false]);
+      assert.equal(session.recording!.nothingLost, true);
+    }
+  });
+
+  it('INV-054: SD logging stays off, and the page says that it was on', async () => {
+    const { session, board } = await connect({ sdLogging: true });
+    assert.deepEqual([await session.release(), board.sdLogging], [{ notRestored: [], sdLoggingTurnedOff: true }, false]);
+  });
+
+  it('INV-044: a setting that does not come back is named, and the port is released', async () => {
+    const { session, link, board } = await connect({ mask: 0b11 });
+    await session.choose({ analog: 1, digital: 1 });
+    link.lose = /^ENAble:VOLTage:DC \d/;
+    assert.deepEqual((await session.release()).notRestored, ['the inputs']);
+    assert.deepEqual([link.closed, board.digitalPort, board.echo], [true, false, 1]);
+  });
+
+  it('INV-044: a board that does not answer, or takes nothing more, does not keep the port', async () => {
+    for (const fault of ['silent', 'stuck'] as const) {
+      const { session, link } = await connect();
+      await session.choose({ analog: 1, digital: 1 });
+      if (fault === 'silent') link.lose = /./;
+      else link.stuck = true;
+      const from = performance.now();
+      const { notRestored } = await session.release();
+      for (const name of ['the inputs', 'the digital port', 'the command echo']) assert.ok(notRestored.includes(name), name);
+      assert.ok(link.closed);
+      assert.ok(performance.now() - from < 8000);
+    }
+  });
+
+  it('INV-044: a stream that does not stop is named too', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    await session.start();
+    link.lose = /StopStreamData/;
+    assert.ok((await session.release()).notRestored.includes('the stream, which can still run'));
+    assert.ok(link.closed);
+  });
+
+  // --- lost connection ---
+  it('INV-045, INV-046, INV-057: a cable that comes loose in the middle of a sample costs only that sample', async () => {
+    const closed: (string | null)[] = [];
+    const { session, link, board } = await connect({}, { onClosed: (reason) => closed.push(reason) });
+    await session.choose({ analog: 0xffff, digital: 0 });
+    session.requestedHz = 1000;
+    await session.start();
+    while (session.recording!.samples < 100) await sleep(10);
+    const read = board.read.bind(board);
+    let whole = 0;
+    board.read = (max) => {
+      board.read = read;
+      link.hold = true;
+      whole = session.recording!.samples;
+      return read(max).subarray(0, 10);
+    };
+    while (whole === 0) await sleep(5);
+    link.cut('The board was unplugged or restarted.');
+    const recording = session.recording!;
+    assert.deepEqual([recording.samples, recording.damaged, recording.endReason], [whole, 1, 'The board was unplugged or restarted.']);
+    assert.deepEqual(closed, ['The board was unplugged or restarted.']);
+    assert.equal(lossText(recording), '0 missing · 1 damaged · no count from the board');
+    assert.equal(recording.irreplaceable, true);
+  });
+
+  it('INV-047: after a lost connection the page sends nothing, and a release changes nothing', async () => {
+    const { session, link } = await connect();
+    link.cut('The board was unplugged or restarted.');
+    const sent = link.sent.length;
+    await sleep(300);
+    assert.deepEqual(await session.release(), { notRestored: [], sdLoggingTurnedOff: false });
+    assert.deepEqual([link.sent.length, session.phase, session.lostReason], [sent, 'closed', 'The board was unplugged or restarted.']);
+  });
+});
