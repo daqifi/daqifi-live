@@ -1,6 +1,6 @@
 # Try a real board
 
-**Part 1 has passed with one real board. Nobody has done part 2 yet**, so you make the first try of it. It takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
+**Both parts have passed with [one real board](evidence.md#the-page-with-a-real-board-in-a-browser).** Part 2 ran in Dia, a browser that is built on Chromium, and not in Google Chrome. Nobody has tried the step with the lid of a laptop. The try takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
 
 **Your board and its SD card are safe if no other program uses the board.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
 
@@ -8,7 +8,7 @@ You need:
 
 - a Nyquist 1 with firmware 3.10.0 that nobody else is using, and a USB cable
 - a Mac or a Linux computer with Node.js 24 and Chrome
-- a wire, to connect an input to a 3.3 V pin and to ground
+- a wire, to connect an input to +5 V and to ground
 
 **Nothing else may use the board, over USB or over WiFi, until step 10 of part 2.** Close the DAQiFi app and every other program, on other computers and phones too. The page looks at the board right before each start, but a command that arrives in the few milliseconds after that look can still turn SD logging on. The stream then [writes over the last recording on the card](evidence.md#another-program-between-the-check-and-the-start).
 
@@ -34,12 +34,22 @@ If the script says that SD logging is on, it has changed nothing. Add `--allow-s
 
 Run `npm start` and open `http://localhost:4173` in Chrome.
 
+**The pins for steps 3 and 4.** Look at the board from above, with the power button at the top right. There is no 3.3 V pin.
+
+| Count | Left side, from the top | Right side, from the bottom |
+| --- | --- | --- |
+| 1 | +5 V | +5 V |
+| 2 | Ground | Ground |
+| 3 | `AI0`, also written `AIN 0` | `DIO0` |
+
+**Never connect +5 V to ground.** They are next to each other.
+
 | | Do | See |
 | --- | --- | --- |
 | 1 | Select **Connect a board** and choose the Nyquist. | `Nyquist 1` and `Firmware 3.10.0` at the top |
 | 2 | Choose only `AI0` and `DIO0`. Choose 1,000 Hz. Select **Start**. | Two strips that move |
-| 3 | Connect `AI0` to 3.3 V. | About 3.3 V |
-| 4 | Connect `DIO0` to 3.3 V, and then to ground. | `High`, and then `Low` |
+| 3 | Connect `AI0` to +5 V on the left side. Then take the wire out. | About 5 V while the wire is in |
+| 4 | Connect `DIO0` to +5 V on the right side. Take the wire out of +5 V, and then put it in ground. | `High`, and then `Low` |
 | 5 | Select **Stop**. | `Lost` says `None`, or `0 missing` and a few `discarded at the stop`. The board throws away what still waits in its queue when it stops. |
 | 6 | Select **Save CSV**, choose a folder and open the file. | The last time in the file is the `Length` on the page, in seconds. `65.512000` is `1:05`. |
 | 7 | Select **Start**, wait ten seconds, and pull the USB cable. | The recording ends and stays on the screen. The page says that the board was unplugged. `Lost` says `0 missing · no count from the board`, because the board cannot tell any more. |
@@ -70,7 +80,7 @@ Do not go on. Send these:
 - the two files of this run in `bench/results/`, if they are there
 - a picture of the page. Cut off the top line, because it shows the end of the serial number.
 
-If all went well, send the text and the files of the script too. They become the first [evidence](evidence.md) from a real board and a test for later changes. The files hold no serial number.
+If all went well, send the text and the files of the script too. They become [evidence](evidence.md) and a test for later changes. The files hold no serial number.
 
 ## What changes on the board
 
