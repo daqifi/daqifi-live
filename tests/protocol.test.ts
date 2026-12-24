@@ -145,6 +145,28 @@ test('random bytes never throw and never stall the stream behind them', () => {
   }
 });
 
+test('the reply behind a stop ends the stream, also behind a message that was cut off', () => {
+  const frame = encodeSample(new Writer(), 42_000, Int16Array.of(48, 13, 10), 0, 3, 0b111);
+  // A shorter cut takes the answer for the rest of its message. The page then asks again.
+  for (const cut of [0, 5, 8]) {
+    for (const [text, on] of [['0\r\n', false], ['1\r\n', true]] as const) {
+      const seen: (string | boolean)[] = [];
+      const decoder = new FrameDecoder({
+        sample: () => seen.push('sample') > 0, damaged: () => void seen.push('damaged'), status: () => {}, streaming: (state) => void seen.push(state),
+      });
+      decoder.reset('samples');
+      const bytes = [...frame, ...frame.subarray(0, frame.length - cut), ...new TextEncoder().encode(text)];
+      for (const byte of bytes) decoder.push(Uint8Array.of(byte));
+      if (cut > 0) {
+        assert.deepEqual([seen, decoder.endsWithReply], [['sample'], true]);
+        decoder.finish();
+      }
+      assert.deepEqual(seen, cut === 0 ? ['sample', 'sample', on] : ['sample', 'damaged', on]);
+      assert.equal(decoder.endsWithReply, false);
+    }
+  }
+});
+
 test('error lines are read in both forms', () => {
   assert.deepEqual(scpiError('0,"No error"'), { code: 0, text: 'No error' });
   assert.deepEqual(scpiError('**ERROR: -222, "Data out of range"'), { code: -222, text: 'Data out of range' });

@@ -27,6 +27,8 @@ export interface FrameSink {
   /** Runs once for each damaged part, however many bytes it has. */
   damaged(): void;
   status(status: BoardStatus): void;
+  /** The board answered between the samples whether it streams. Behind a stop, this is the end of the stream. */
+  streaming?(on: boolean): void;
 }
 
 const Step = { Again: 0, Wait: 1 } as const;
@@ -71,7 +73,17 @@ export class FrameDecoder {
 
   /** Nothing more will come: a message that is still open was cut off. Whole ones can lie behind it. */
   finish(): void {
+    // An answer at the end stands apart, or the rest of the message in front of it could take it in.
+    const answer = this.endsWithReply ? this.buffer[this.end - 3] : null;
+    if (answer !== null) this.end -= 3;
     while (this.start < this.end) if (this.step(true) === Step.Wait) this.skip(1);
+    if (answer !== null) this.sink.streaming?.(answer === 0x31);
+    this.start = this.end = 0;
+  }
+
+  /** Whether the bytes that wait end with that answer: the message in front of it was cut off. */
+  get endsWithReply(): boolean {
+    return this.expected === 'samples' && this.end - this.start > 3 && this.isReply(this.end - 3);
   }
 
   push(chunk: Uint8Array): void {
@@ -79,6 +91,12 @@ export class FrameDecoder {
     const firstFrame = this.frames;
     while (this.start < this.end && this.step(this.frames > firstFrame) === Step.Again);
     if (this.start === this.end) this.start = this.end = 0;
+  }
+
+  /** `0` or `1` and CR LF. No sample starts with that. */
+  private isReply(at: number): boolean {
+    const { buffer } = this;
+    return at + 2 < this.end && (buffer[at] === 0x30 || buffer[at] === 0x31) && buffer[at + 1] === 0x0d && buffer[at + 2] === 0x0a;
   }
 
   private append(chunk: Uint8Array): void {
@@ -102,6 +120,12 @@ export class FrameDecoder {
     // The status reply ends with CR LF, and no frame starts with it.
     if (buffer[at] === 0x0d && at + 1 < end && buffer[at + 1] === 0x0a) {
       this.start += 2;
+      return Step.Again;
+    }
+
+    if (this.expected === 'samples' && this.isReply(at)) {
+      this.start += 3;
+      this.sink.streaming?.(buffer[at] === 0x31);
       return Step.Again;
     }
 

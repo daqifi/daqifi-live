@@ -66,6 +66,8 @@ export class Session {
   private lines: string[] = [];
   /** How often data has arrived. */
   private chunks = 0;
+  /** The board's last answer, between the samples, whether it streams. */
+  private streaming: boolean | null = null;
   private wake: (() => void) | null = null;
   private monitoringFound = true;
   /** Where samples go. It becomes `recording` when the first one arrives. */
@@ -89,6 +91,9 @@ export class Session {
       damaged: () => this.target?.addDamage(),
       status: (status) => {
         this.board = status;
+      },
+      streaming: (on) => {
+        this.streaming = on;
       },
     });
   }
@@ -292,8 +297,8 @@ export class Session {
   private async finish(recording: Recording): Promise<void> {
     this.phase = 'stopping';
     this.options.onChange?.();
-    const stopped = await this.stopStream((quiet) => {
-      if (quiet) this.decoder.finish(); // else the last message is not cut off: more of it comes
+    const stopped = await this.stopStream((ended) => {
+      if (ended) this.decoder.finish(); // else the last message is not cut off: more of it comes
       recording.end(STOPPED);
       this.target = null;
     });
@@ -307,23 +312,27 @@ export class Session {
   }
 
   /**
-   * Stops the board, and asks whether it did. Silence alone proves nothing: at 1 Hz the board is quiet
-   * between two samples. `onEnd` runs once the last samples are in, or when the wait for them is over.
+   * Stops the board, and asks right behind it whether it streams. The board sends its last sample before it
+   * answers, so the answer ends the stream. A silence cannot show that: at 1 Hz it is normal, and a page that
+   * hangs sees one too. `onEnd` runs when no more samples are read.
    */
-  private async stopStream(onEnd?: (quiet: boolean) => void): Promise<boolean> {
-    await this.send(Scpi.stop);
-    const quiet = await this.untilQuiet(STOP_MS);
-    onEnd?.(quiet);
-    this.reading = quiet ? 'text' : 'nothing';
-    this.clearText();
-    if (!quiet) return false;
-    try {
-      if ((await this.ask(Scpi.streamState, isFlag)) === '0') return true;
-    } catch (error) {
-      if (!(error instanceof TransportError)) throw error;
+  private async stopStream(onEnd?: (stopped: boolean) => void): Promise<boolean> {
+    this.streaming = null;
+    await this.send(`${Scpi.stop}\r\n${Scpi.streamState}`);
+    // Rounds and not a time, so that a page that hangs still reads what waited meanwhile.
+    for (let round = 1, silent = 0; this.streaming === null && round <= STOP_MS / QUIET_MS && !this.isClosed(); round++) {
+      const before = this.chunks;
+      if (await this.until(() => this.streaming !== null, QUIET_MS)) break;
+      silent = this.chunks === before ? silent + 1 : 0;
+      if (silent > 0 && this.decoder.endsWithReply) this.decoder.finish();
+      else if (silent > 0 && silent % 5 === 0) await this.send(Scpi.streamState); // the answer was lost
     }
-    this.reading = 'nothing';
-    return false;
+    const stopped = this.streaming === false;
+    if (stopped) await this.untilQuiet(REPLY_MS);
+    onEnd?.(stopped);
+    this.reading = stopped ? 'text' : 'nothing';
+    this.clearText();
+    return stopped;
   }
 
   /** The board's own counts for the last stream. Null for a count that did not arrive as a number: it is not zero. */
@@ -356,6 +365,8 @@ export class Session {
 
   /** Before a new start: the last stop was not confirmed. */
   private async endOldStream(): Promise<void> {
+    this.reading = 'samples';
+    this.decoder.reset('samples');
     if (!(await this.stopStream())) throw new TransportError('The board did not confirm the stop. It can still be streaming.');
     this.mayStillStream = false;
     if (this.monitoringFound) await this.resumeMonitoring();

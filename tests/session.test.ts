@@ -318,25 +318,6 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.equal(session.recording!.endReason, STOPPED);
   });
 
-  it('INV-034: a page that hangs for a moment at the stop still takes the last samples', async () => {
-    const { session, link, board } = await connect();
-    await session.choose({ analog: 1, digital: 0 });
-    session.requestedHz = 1000;
-    await session.start();
-    link.latencyMs = 150;
-    const stopped = session.stop();
-    await sleep(5);
-    // The page hangs, and its timers run before the data that waited meanwhile.
-    link.hold = true;
-    const until = performance.now() + 140;
-    while (performance.now() < until);
-    setTimeout(() => (link.hold = false), 15);
-    await stopped;
-    const { samples, nothingLost } = session.recording!;
-    assert.deepEqual([samples, nothingLost, session.mayStillStream], [board.takenSamples, true, false]);
-    await session.close();
-  });
-
   it('INV-035: the count of the board is kept beside the count of the page', async () => {
     const { session, board } = await connect();
     await session.choose({ analog: all, digital: 0 });
@@ -450,7 +431,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.choose({ analog: 1, digital: 0 });
     session.requestedHz = 1000;
     await session.start();
-    link.lose = /Stop/;
+    link.lose = /StopStreamData|StreamData\?/;
     const from = performance.now();
     await session.stop();
     assert.ok(performance.now() - from < 3300);
@@ -537,3 +518,27 @@ async function reply(board: TestLink['board'], query: string): Promise<string> {
   board.receive(new TextEncoder().encode(`${query}\r\n`));
   return new TextDecoder().decode(board.read(65536));
 }
+
+// Not among the tests above: it stops the clock for all of them.
+test('INV-034: a page that hangs for a moment at the stop still takes the last samples', async () => {
+  for (const hz of [10, 1000]) {
+    for (const [wait, hang] of [[5, 140], [30, 140], [60, 140], [85, 140], [95, 700], [160, 400]]) {
+      const { session, link, board } = await connect();
+      await session.choose({ analog: 1, digital: 0 });
+      session.requestedHz = hz;
+      await session.start();
+      link.latencyMs = 150;
+      const stopped = session.stop();
+      await sleep(wait);
+      // The page hangs, and its timers run before the data that waited meanwhile.
+      link.hold = true;
+      const until = performance.now() + hang;
+      while (performance.now() < until);
+      setTimeout(() => (link.hold = false), 15);
+      await stopped;
+      const { samples, nothingLost } = session.recording!;
+      assert.deepEqual([samples, nothingLost, session.mayStillStream], [board.takenSamples, true, false], `${hz} Hz, ${wait} ms, ${hang} ms`);
+      await session.close();
+    }
+  }
+});

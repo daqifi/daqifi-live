@@ -182,6 +182,8 @@ test('the page', { concurrency: process.env.CI ? 2 : 4 }, async (t) => {
     assert.match(heartbeat, /^\d\.\d{3}$/);
     assert.match(gate, /^(High|Low)$/);
     await page.mouse.move(5, 5);
+    // The browser tells the page with the next frame that the pointer left, and the reading line goes away then.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.focus('#plot');
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
     await page.waitForFunction(() => document.querySelector('#reading')!.textContent !== '');
