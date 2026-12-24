@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Experimenter → Recording
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:c3a3ee6ccddbf28c3d2d87c7f5590a179c6c0a32f1454c31ef5b377c8694e480
+ratifiedSections: (preamble)=9b94d03ea9598724; Invariants=9a2479957b010e3e; Scenarios=67757be603b48c38
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 

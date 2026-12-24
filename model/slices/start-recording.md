@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: state-change
 swimlane: Experimenter → Recording
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:94e929e072f4a12009f23383f58b4c1421dbf12437aeac4db8aea73015d4a3c9
+ratifiedSections: (preamble)=d3bcceac89d9c48f; Invariants=cde17b34d5096472; Scenarios=dc2fe87a0f447a4a; Start contract=1cf3a8789f4bca61
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 

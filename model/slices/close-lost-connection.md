@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: translation
 swimlane: USB connection → Board
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:f2cfe7605ecd8683df844bf661b1beb611926f8df6dba0bff0d74eb73d579cf7
+ratifiedSections: (preamble)=354abb670ff659e4; Invariants=2eeb9ff26c7c2936; Open Questions=81f85341a255bb13; Scenarios=826d026a94356f2b
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 

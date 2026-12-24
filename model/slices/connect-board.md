@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: state-change
 swimlane: Experimenter → Board
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:6fc67b30a95bb5e0a77e4e63b90dc60d4a336084bbd10b9f94e5b435a9732469
+ratifiedSections: (preamble)=822d14726cacd41b; Connection contract=543efbd90808d4d4; Invariants=60e462fb2b5839ec; Scenarios=d1ae148e46e0c8da
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 

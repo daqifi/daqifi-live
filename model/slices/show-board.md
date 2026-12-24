@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Visitor → Board
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:8e3fbe9bbea9e585124bf389b18f4d3f73f08d1f59284a84cda97ca537d1879b
+ratifiedSections: (preamble)=5210b016df3a9c28; Invariants=0e0ecf6d820b470d; Scenarios=15d55b0bd8bed352
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 ---
 

@@ -2,7 +2,13 @@
 schemaVersion: 1
 pattern: automation
 swimlane: Memory guard → Recording
-status: draft
+status: ready-to-implement
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-23
+ratifiedHash: sha256:04f2e20a5ccf2310571ecb79db3d8891741471e3da91e141cbb9b54f04ac7ed7
+ratifiedSections: (preamble)=5391652c2d7d686a; Decision=22a710c915b480e0; End of the recording=032ca0fd33fb0c25; Invariants=5f5c43f1b85d1e3d; Memory contract=528c9db32c8500b6; Scenarios=480a7cc35116b43b
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-23
 version: 1
 covers: watch-memory
 ---
