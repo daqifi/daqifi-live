@@ -12,7 +12,7 @@ Answer one question: what did I record, is it complete, and is it safe on my com
 
 ## Invariants
 
-- INV-037 — Keep the loss report with its recording until that recording is replaced.
+- INV-037 — Keep the loss report with its recording until that recording is replaced. It holds the missing samples, the damaged parts and the count of the board.
 - INV-038 — Show if the recording is saved.
 - INV-051 — Show why the recording ended, unless the person stopped it.
 
@@ -21,6 +21,9 @@ Answer one question: what did I record, is it complete, and is it safe on my com
 | Given | When | Then |
 | --- | --- | --- |
 | A complete recording has stopped | The person looks at the summary | Show its length, the number of samples, and that none were lost. |
+| The last sample was damaged and no gap was found | The person looks at the summary | Show 0 missing and 1 damaged. Do not say that nothing was lost. |
+| That recording was saved | The person looks at the summary | Still show 1 damaged. |
+| The recording stopped after one sample | The person looks at the summary | Show one sample and the requested rate. Show `not measured` for the measured rate. |
 | A recording has 919 missing samples | The person saves it | Still show the 919 missing samples. |
 | The recording was saved | The person looks at the summary | Show that it is saved. |
 | Memory was full | The person looks at the summary | Say that the recording stopped because memory was full, and that it is complete up to that moment. |

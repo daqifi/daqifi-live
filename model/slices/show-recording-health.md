@@ -13,6 +13,7 @@ Answer one question: can I trust this recording, and how long can it go on?
 ## Invariants
 
 - INV-032 — Say that nothing was lost only when no sample is missing or damaged.
+- INV-056 — Derive the measured rate from the time stamps of the board. With fewer than two samples, say `not measured`.
 - INV-033 — Show the recording time that is left before the page [stops a full recording](stop-full-recording.md).
 
 ## Scenarios
@@ -20,5 +21,13 @@ Answer one question: can I trust this recording, and how long can it go on?
 | Given | When | Then |
 | --- | --- | --- |
 | No sample is missing | The person looks at the status | Show `None` for lost samples. |
+| 4,921 Hz was requested | The time stamps show 4,920.3 Hz | Show 4,920.3 Hz as the measured rate. |
+| One sample has arrived | The person looks at the status | Show the requested rate, and `not measured` for the measured rate. |
+| The first two samples have a gap between them | The page derives the rate | Count the gap. Do not show half the rate. |
 | Three samples are missing | The recording continues | Show 3 at once. Do not reset the count when later samples are good. |
 | Less than one minute of memory is left | The recording runs | Warn the person that the recording will stop. |
+
+## Rate contract
+
+The board puts equal time between samples. The shortest step between two time stamps gives the measured rate.
+A step of more than 1.5 requested periods is a gap, even if it is the first one. Until a step without a gap arrives, the measured rate is `not measured`.

@@ -12,9 +12,10 @@ The recording lives in the memory of the page, and that memory has a limit. A pe
 
 ## Invariants
 
-- INV-048 — Stop the recording before memory passes the limit. Never discard a stored sample to make room.
+- INV-048 — End the recording with the last complete sample that fits below the limit. Never discard a stored sample to make room.
+- INV-058 — Store no sample after that end, also if a later one would fit. Count each later sample as `arrived too late`, and not as missing or damaged.
 - INV-049 — Say that the recording stopped because memory was full. Keep that reason with the recording.
-- INV-050 — Finish as in [Stop a recording](stop-recording.md), including the loss report and the monitoring of the board. If the person stops at the same moment, record one stop.
+- INV-050 — Finish as in [Stop a recording](stop-recording.md), including the loss report and the monitoring of the board. Record one stop, also if the person stops at the same moment.
 
 ## Scenarios
 
@@ -22,9 +23,18 @@ The recording lives in the memory of the page, and that memory has a limit. A pe
 | --- | --- | --- |
 | A recording runs | It reaches the memory limit | Stop the stream. Keep every sample from the first one. Give the reason `memory full`. |
 | The page is behind another tab | The recording reaches the limit | Stop. Show the reason when the person returns. |
+| Memory is full and the stop was sent | 40 more samples arrive before the board confirms | Store none of them. Report 0 missing and 40 that arrived too late. |
+| The person clicked Stop and there is still space | Memory fills before the board confirms | End at the limit. Give the reason `memory full` and count the later samples. |
 | The board does not answer the stop | Samples continue to arrive | Keep the recording and store no more. Say that the board can still be streaming. |
-| The person clicks Stop | The recording reaches the limit at the same time | Record one stop. |
+| The person clicks Stop | The recording reaches the limit at the same time | Record one stop. Give the reason `memory full` only if a sample did not fit. |
 | The recording stopped at the limit | The person starts again without saving | Ask before replacing it. |
+
+## End of the recording
+
+The last stored sample is the end of the recording, and not the moment when the board confirms the stop. The recording has no gap at its end.
+The page still reads the later samples, because the reply of the board comes after them.
+Damage after the end does not count, because no part of the recording is affected.
+The board counts its own losses until it stops. If its count is higher than the count of the page, report both.
 
 ## Memory contract
 

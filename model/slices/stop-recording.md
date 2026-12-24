@@ -12,7 +12,7 @@ The experimenter ends the recording and can then look at it.
 
 ## Invariants
 
-- INV-034 — Keep every sample that arrived before the board stopped.
+- INV-034 — Keep every sample that arrived before the board stopped, up to the [memory limit](stop-full-recording.md).
 - INV-035 — Compare the loss that the page counted with the count of the board. Report both if they differ.
 - INV-036 — Turn monitoring on again if the start paused it.
 

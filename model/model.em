@@ -83,11 +83,11 @@ storyline "Record a signal" after "Try it without a board" {
     ui Start Button @Experimenter
     command Start Recording note "slices/start-recording.md" {
       inputs
-      rate
+      "requested rate"
     }
     event Recording Started @Recording {
       inputs
-      rate
+      "requested rate"
       "monitoring paused" assigned
     }
   }
@@ -95,7 +95,7 @@ storyline "Record a signal" after "Try it without a board" {
   slice "Show Recording Settings" {
     view Recording Settings from "Recording Started" note "slices/show-recording-settings.md" {
       inputs
-      rate
+      "requested rate"
       "monitoring paused"
     }
     ui Control Bar @Experimenter
@@ -125,6 +125,7 @@ storyline "Record a signal" after "Try it without a board" {
 
   slice "Show Recording Health" {
     view Recording Health from "Samples Stored" note "slices/show-recording-health.md" {
+      "measured rate"? derived
       missing
       damaged
       "time left" derived
@@ -138,8 +139,11 @@ storyline "Record a signal" after "Try it without a board" {
     event Recording Stopped @Recording {
       reason assigned
       "samples kept" assigned
+      "measured rate"? assigned
       missing assigned
-      "dropped by the board" assigned
+      damaged assigned
+      "dropped by the board"? assigned
+      "arrived too late" assigned
     }
   }
 
@@ -147,8 +151,11 @@ storyline "Record a signal" after "Try it without a board" {
     view Recording Summary from "Recording Stopped" note "slices/show-recording.md" {
       reason
       "samples kept"
+      "measured rate"?
       missing
-      "dropped by the board"
+      damaged
+      "dropped by the board"?
+      "arrived too late"
       saved derived
     }
     ui Recording Review @Experimenter
@@ -192,7 +199,9 @@ storyline "Keep a recording when the board goes away" after "Record a signal" {
     event Connection Lost @Board {
       cause
       "samples kept"? assigned
+      "measured rate"? assigned
       missing? assigned
+      damaged? assigned
     }
   }
 
