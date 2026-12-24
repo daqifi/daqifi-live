@@ -103,14 +103,34 @@ test('INV-023, INV-024: a clock that was just set forward does not make a gap lo
 test('INV-023, INV-024: a clock that was set forward is found out, also at a rate where several gaps fit', () => {
   // At 5,860 Hz the counter wraps seven times in a whole number of periods, so the stamps fit 0 and 35 wraps.
   const period = 7168;
-  const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
-  for (let n = 0; n <= 58_600; n++) {
-    if (n === 52_740) continue;
-    const ms = (n * period * 1000) / HZ;
-    recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
-      1e12 + ms + (n >= 23_440 ? 3_600_000 : 0));
+  for (const lost of [27_000, 29_300, 52_740]) { // 0.6 s, 1 s and 5 s after the change
+    const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
+    for (let n = 0; n <= 58_600; n++) {
+      if (n === lost) continue;
+      const ms = (n * period * 1000) / HZ;
+      // The samples come in lumps of 50 ms, as from a busy browser.
+      recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + Math.ceil(ms / 50) * 50 + (n >= 23_440 ? 3_600_000 : 0));
+    }
+    assert.deepEqual([recording.store.latest, recording.missing], [(58_600 * period) / HZ, 1], String(lost));
   }
-  assert.deepEqual([recording.store.latest, recording.missing], [(58_600 * period) / HZ, 1]);
+});
+
+test('INV-023, INV-024: samples that waited during a sleep do not hide its length', () => {
+  const period = 7168; // the same rate, where the stamps cannot tell
+  const hz = HZ / period;
+  for (const wake of [0, 20, 100, 400]) { // the samples from before the sleep take this many milliseconds to arrive
+    const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
+    const at = (n: number, now: number): boolean =>
+      recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, 1e12 + now);
+    const asleep = Math.round(10 * hz);
+    const waiting = Math.round(0.5 * hz);
+    const awake = Math.round(1210 * hz);
+    for (let n = 0; n <= asleep; n++) at(n, (n * 1000) / hz);
+    for (let n = 1; n <= waiting; n++) at(asleep + n, 1_210_000 + (n / waiting) * wake - wake - 1);
+    for (let n = 0; n <= hz; n++) at(awake + n, 1_210_000 + (n * 1000) / hz);
+    assert.equal(recording.missing, awake - asleep - waiting - 1, `${wake} ms`);
+  }
 });
 
 test('INV-023, INV-024: a short gap between samples that waited is not taken for the pause of the page', () => {
