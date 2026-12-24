@@ -1,0 +1,138 @@
+import { MISSING, SampleStore } from '../data/store.ts';
+import type { Sample } from '../protocol/frames.ts';
+import { SampleClock } from './clock.ts';
+import { INPUT_COUNT } from './inputs.ts';
+
+export interface AnalogInput {
+  name: string;
+  channel: number;
+  /** Volts = code x gain + offset, from the range and the calibration that the board reported. */
+  gain: number;
+  offset: number;
+  /** What is wired to it, if the page knows. */
+  label: string;
+}
+export interface DigitalLine {
+  name: string;
+  channel: number;
+  label: string;
+}
+
+export interface RecordingSetup {
+  analog: AnalogInput[];
+  digital: DigitalLine[];
+  requestedHz: number;
+  timestampHz: number;
+  /** Codes from 0 up to this one are possible. */
+  adcCodes: number;
+  /** The rate needed the board to pause its own voltage and temperature readings. */
+  monitoringPaused: boolean;
+  firmware: string;
+  simulated: boolean;
+  limitBytes: number;
+}
+
+/** What one recording is made of: its samples, its settings, its losses and why it ended. */
+export class Recording {
+  readonly setup: RecordingSetup;
+  readonly store: SampleStore;
+  readonly startedAt = new Date();
+  /** Samples that arrived without a value for a chosen input. */
+  incomplete = 0;
+  /** Parts of the stream that had to be skipped. */
+  damaged = 0;
+  /** Samples that came after the end. */
+  late = 0;
+  /** The board's own count of dropped samples. Undefined until the stop, null if it did not answer. */
+  boardDropped: number | null | undefined;
+  /** Null while it runs. The text is for people. */
+  endReason: string | null = null;
+  saved: 'no' | 'download started' | 'yes' = 'no';
+
+  private readonly clock: SampleClock;
+  private readonly values = new Int32Array(INPUT_COUNT);
+  private readonly lines: number;
+
+  constructor(setup: RecordingSetup) {
+    this.setup = setup;
+    this.lines = setup.digital.reduce((mask, { channel }) => mask | (1 << channel), 0);
+    this.store = new SampleStore(setup.analog.length, this.lines, setup.limitBytes);
+    this.clock = new SampleClock(setup.timestampHz, setup.requestedHz);
+  }
+
+  get samples(): number {
+    return this.store.length;
+  }
+  get missing(): number {
+    return this.clock.missing;
+  }
+  /** Samples per second from the board's time stamps, or null when that is not known. */
+  get measuredHz(): number | null {
+    return this.clock.rate;
+  }
+  get ended(): boolean {
+    return this.endReason !== null;
+  }
+  get memoryFull(): boolean {
+    return this.endReason === MEMORY_FULL;
+  }
+  /** Seconds until the memory limit. */
+  get secondsLeft(): number {
+    return this.store.room / (this.measuredHz ?? this.setup.requestedHz);
+  }
+
+  /** The board and the page can count the same loss as missing samples or as incomplete ones. */
+  get boardAgrees(): boolean {
+    return this.boardDropped === undefined || this.boardDropped === this.missing || this.boardDropped === this.missing + this.incomplete;
+  }
+  get nothingLost(): boolean {
+    return this.missing === 0 && this.damaged === 0 && this.incomplete === 0 && !this.boardDropped;
+  }
+  /** Real signals that only this page has. */
+  get irreplaceable(): boolean {
+    return !this.setup.simulated && this.samples > 0 && this.saved !== 'yes';
+  }
+
+  /** Stores a sample. False = the bytes cannot be a sample of this recording. */
+  add(sample: Sample): boolean {
+    const channels = this.setup.analog.length;
+    const { values, count, mask, hasDigital } = sample;
+    const short = count !== channels;
+    if (short && (count === 0 ? !hasDigital || mask !== 0 : bits(mask) !== count || mask >>> channels !== 0)) return false;
+    if (count === 0 && !hasDigital) return false;
+    for (let i = 0; i < count; i++) if (values[i] < 0 || values[i] >= this.setup.adcCodes) return false;
+    if (this.ended) {
+      this.late++;
+      return true;
+    }
+    if (!this.clock.accepts(sample.ticks)) return false;
+    if (this.store.room === 0) {
+      this.endReason = MEMORY_FULL;
+      this.late++;
+      return true;
+    }
+    let next = 0;
+    for (let j = 0; j < channels; j++) this.values[j] = !short || mask & (1 << j) ? values[next++] : MISSING;
+    if (short || (this.lines !== 0 && !hasDigital)) this.incomplete++;
+    this.store.append(this.clock.next(sample.ticks), this.values, hasDigital ? sample.digital : null);
+    return true;
+  }
+
+  /** Damage after the end is no part of the recording. */
+  addDamage(): void {
+    if (!this.ended) this.damaged++;
+  }
+
+  end(reason: string): void {
+    this.endReason ??= reason;
+  }
+}
+
+export const MEMORY_FULL = 'memory full';
+export const STOPPED = 'stopped';
+
+function bits(mask: number): number {
+  let count = 0;
+  for (let rest = mask; rest !== 0; rest &= rest - 1) count++;
+  return count;
+}

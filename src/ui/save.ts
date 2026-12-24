@@ -1,0 +1,54 @@
+import { csvParts, suggestedName } from '../data/csv.ts';
+import type { Recording } from '../session/recording.ts';
+
+/** The file is not complete. The recording is still in the page. */
+export class SaveError extends Error {
+  override readonly name = 'SaveError';
+}
+
+/** Saves the recording on this computer. Resolves to false when the person closed the dialog. */
+export async function save(recording: Recording): Promise<boolean> {
+  const suggested = suggestedName(recording);
+  if (!window.showSaveFilePicker) {
+    await download(recording, suggested);
+    // The browser does not tell a page what became of a download.
+    recording.saved = 'download started';
+    return true;
+  }
+  let handle: FileSystemFileHandle;
+  try {
+    handle = await window.showSaveFilePicker({
+      suggestedName: suggested, types: [{ description: 'CSV table', accept: { 'text/csv': ['.csv'] } }],
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return false;
+    throw error;
+  }
+  let file: FileSystemWritableFileStream | undefined;
+  try {
+    // Written straight to the file, so that a long recording is never in memory twice.
+    file = await handle.createWritable();
+    for (const part of csvParts(recording)) await file.write(part);
+    await file.close(); // the browser puts the file in place only now
+  } catch (error) {
+    await file?.abort().catch(() => {});
+    const full = error instanceof DOMException && error.name === 'QuotaExceededError';
+    throw new SaveError(`${full ? 'The disk is full.' : 'The file could not be written.'} The recording is not saved, and it is still here.`);
+  }
+  recording.saved = 'yes';
+  return true;
+}
+
+async function download(recording: Recording, name: string): Promise<void> {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  for (const part of csvParts(recording)) {
+    parts.push(encoder.encode(part));
+    if (parts.length % 32 === 0) await new Promise((resolve) => setTimeout(resolve)); // let the page draw
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(parts, { type: 'text/csv' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}

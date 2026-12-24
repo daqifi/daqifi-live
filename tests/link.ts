@@ -1,0 +1,57 @@
+import { type BoardState, SimulatedBoard } from '../src/sim/board.ts';
+import type { Transport, TransportEvents } from '../src/transport/transport.ts';
+
+/** The simulated board on a link that a test can slow down, cut and make forgetful. */
+export class TestLink implements Transport {
+  readonly kind: 'usb' | 'simulated';
+  readonly board: SimulatedBoard;
+  /** The commands that the page sent, in order. */
+  readonly sent: string[] = [];
+  /** How long the board takes to answer. */
+  latencyMs = 0;
+  /** Commands that never reach the board. */
+  lose: RegExp | null = null;
+  /** The next bytes from the board that never reach the page. */
+  bytesToLose = 0;
+  private events: TransportEvents | null = null;
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  constructor(state: BoardState = {}, kind: 'usb' | 'simulated' = 'usb') {
+    this.board = new SimulatedBoard(state);
+    this.kind = kind;
+  }
+
+  async open(events: TransportEvents): Promise<void> {
+    this.events = events;
+    this.timer = setInterval(() => this.pump(), 2);
+  }
+
+  async write(data: Uint8Array): Promise<void> {
+    const commands = new TextDecoder().decode(data).split('\r\n').filter((line) => line !== '');
+    this.sent.push(...commands);
+    setTimeout(() => {
+      this.board.run(performance.now());
+      for (const command of commands) if (!this.lose?.test(command)) this.board.receive(new TextEncoder().encode(`${command}\r\n`));
+    }, this.latencyMs);
+  }
+
+  async close(): Promise<void> {
+    this.cut(null);
+  }
+
+  cut(reason: string | null): void {
+    clearInterval(this.timer);
+    this.events?.onClosed(reason);
+    this.events = null;
+  }
+
+  private pump(): void {
+    this.board.run(performance.now());
+    while (this.board.available > 0) {
+      const chunk = this.board.read(4096);
+      const lost = Math.min(this.bytesToLose, chunk.length);
+      this.bytesToLose -= lost;
+      if (lost < chunk.length) this.events?.onData(chunk.subarray(lost));
+    }
+  }
+}

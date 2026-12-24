@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SampleStore } from '../src/data/store.ts';
+import type { Sample } from '../src/protocol/frames.ts';
+import { FrameDecoder } from '../src/protocol/frames.ts';
+import { Writer } from '../src/protocol/wire.ts';
+import { SampleClock } from '../src/session/clock.ts';
+import { MEMORY_FULL, Recording, type RecordingSetup } from '../src/session/recording.ts';
+import { encodeSample } from '../src/sim/board.ts';
+import { Noise } from '../src/sim/signals.ts';
+
+const HZ = 42_000_000;
+const PERIOD = 42_000; // 1,000 Hz
+
+const input = (channel: number) => ({ name: `AI${channel}`, channel, gain: 5 / 4096, offset: 0, label: '' });
+const line = (channel: number) => ({ name: `DIO${channel}`, channel, label: '' });
+const setup = (more: Partial<RecordingSetup> = {}): RecordingSetup => ({
+  analog: [input(0)], digital: [line(0)], requestedHz: 1000, timestampHz: HZ, adcCodes: 4096, monitoringPaused: false,
+  firmware: '3.10.0', simulated: false, limitBytes: 1024 * 1024, ...more,
+});
+
+/** Sends whole messages through the decoder into a recording, as the session does. */
+function feed(recording: Recording, ...parts: Uint8Array[]): FrameDecoder {
+  const decoder = new FrameDecoder({
+    sample: (sample: Sample) => recording.add(sample), damaged: () => recording.addDamage(), status: () => assert.fail(),
+  });
+  decoder.reset('samples');
+  for (const part of parts) decoder.push(part);
+  return decoder;
+}
+/** The message of sample `n`: codes for the inputs that are present, and the digital levels or null. */
+const message = (n: number, codes: (number | null)[], levels: number | null, start = 1): Uint8Array => {
+  const present = codes.reduce((mask: number, code, i) => (code === null ? mask : mask | (1 << i)), 0);
+  return encodeSample(new Writer(), (start + n * PERIOD) >>> 0 || 1, codes.map((code) => code ?? 0), 0, codes.length, present, levels ?? -1);
+};
+const counts = ({ samples, missing, damaged, incomplete, late }: Recording) => ({ samples, missing, damaged, incomplete, late });
+const good = { missing: 0, damaged: 0, incomplete: 0, late: 0 };
+
+test('INV-024: time stays right when the counter of the board wraps', () => {
+  const clock = new SampleClock(HZ, 1000);
+  const first = 2 ** 32 - 5 * PERIOD;
+  const seconds = [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => clock.next((first + n * PERIOD) >>> 0));
+  assert.deepEqual(seconds, [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => n / 1000));
+  assert.equal(clock.missing, 2);
+});
+
+test('INV-023: missing samples are counted from the time stamps and not filled', () => {
+  const recording = new Recording(setup());
+  feed(recording, ...[0, 1, 2, 6, 7].map((n) => message(n, [n], 1)));
+  assert.deepEqual(counts(recording), { ...good, samples: 5, missing: 3 });
+  assert.deepEqual([...recording.store.runs()].flatMap((run) => Array.from({ length: run.length }, (_, i) => run.time(i))), [0, 0.001, 0.002, 0.006, 0.007]);
+  feed(recording, ...[8, 9].map((n) => message(n, [n], 1)));
+  assert.equal(recording.missing, 3, 'good samples do not reset the count');
+});
+
+test('INV-056: the measured rate comes from the time stamps', () => {
+  // The board rounds the period up to whole cycles of its 10.5 MHz timer: 4,921 Hz becomes 4,920.3 Hz.
+  const recording = new Recording(setup({ requestedHz: 4921 }));
+  const period = Math.ceil(10_500_000 / 4921) * 4;
+  const at = (n: number) => encodeSample(new Writer(), 1 + n * period, [5], 0, 1, 1, 0);
+  feed(recording, at(0));
+  assert.equal(recording.measuredHz, null, 'one sample says nothing about the rate');
+  feed(recording, at(1000));
+  assert.equal(recording.measuredHz, null, 'the first two samples have a gap between them');
+  assert.equal(recording.missing, 999);
+  feed(recording, at(1001));
+  assert.equal(recording.measuredHz!.toFixed(1), '4920.3');
+  assert.equal(recording.missing, 999);
+});
+
+test('INV-025: a cut message is one damaged part, and the next samples are kept', () => {
+  const recording = new Recording(setup());
+  const messages = Array.from({ length: 20 }, (_, n) => message(n, [100 + n], n % 2));
+  feed(recording, ...messages.slice(0, 5), messages[5].slice(0, 7), ...messages.slice(6)).finish();
+  assert.deepEqual(counts(recording), { ...good, samples: 19, missing: 1, damaged: 1 });
+});
+
+test('INV-025: a last message that is cut off counts as one damaged part', () => {
+  const recording = new Recording(setup());
+  feed(recording, message(0, [1], 0), message(1, [2], 0), message(2, [3], 0).slice(0, 6)).finish();
+  assert.deepEqual(counts(recording), { ...good, samples: 2, damaged: 1 });
+});
+
+test('INV-064: a whole last message without its digital reading is incomplete, and not damaged', () => {
+  const recording = new Recording(setup());
+  feed(recording, message(0, [1], 1), message(1, [2], null)).finish();
+  assert.deepEqual(counts(recording), { ...good, samples: 2, incomplete: 1 });
+  assert.deepEqual(recording.store.at(1), { seconds: 0.001, codes: [2], levels: null });
+  assert.equal(recording.nothingLost, false);
+});
+
+test('INV-064: a sample without one analog input keeps the others and counts once', () => {
+  const recording = new Recording(setup({ analog: [input(0), input(3), input(5)] }));
+  feed(recording, message(0, [1, 2, 3], 1), message(1, [4, null, 6], 1), message(2, [null, null, null], 1));
+  assert.deepEqual(counts(recording), { ...good, samples: 3, incomplete: 2 });
+  assert.deepEqual(recording.store.at(0.001)!.codes, [4, null, 6]);
+  assert.deepEqual(recording.store.at(0.002), { seconds: 0.002, codes: [null, null, null], levels: 1 });
+});
+
+test('INV-062: only the digital lines that were chosen are kept', () => {
+  const recording = new Recording(setup({ analog: [], digital: [line(0), line(4)] }));
+  feed(recording, message(0, [], 0b10011), message(1, [], 0b00010));
+  assert.deepEqual([recording.store.at(0)!.levels, recording.store.at(1)!.levels], [0b10001, 0]);
+});
+
+test('INV-025: bytes that look like a sample with a wrong time never move the recording', () => {
+  const noise = new Noise(5);
+  let kept = 0;
+  for (let trial = 0; trial < 2000; trial++) {
+    const analog = [0, 1, 2, 3].slice(0, 1 + (trial % 4)).map(input);
+    const recording = new Recording(setup({ analog }));
+    const all = Buffer.concat(Array.from({ length: 300 }, (_, n) => message(n, analog.map((_, c) => (n * 37 + c * 401) % 4096), n & 1, 4_294_000_000)));
+    const at = 200 + Math.floor(Math.abs(noise.next()) * 1500);
+    const lost = 1 + Math.floor(Math.abs(noise.next()) * 60);
+    feed(recording, all.subarray(0, at), all.subarray(at + lost)).finish();
+    assert.equal(recording.store.latest, 0.299, `trial ${trial}`);
+    assert.equal(recording.samples + recording.missing, 300, `trial ${trial}`);
+    assert.ok(recording.damaged <= 2, `trial ${trial}: ${recording.damaged}`);
+    kept += recording.samples;
+  }
+  assert.ok(kept / 2000 > 297, `${kept / 2000}`);
+});
+
+test('INV-048, INV-058, INV-027: at the memory limit the recording ends and keeps everything', () => {
+  const recording = new Recording(setup({ limitBytes: 1 })); // one block: 4,096 samples
+  const all = Array.from({ length: 4136 }, (_, n) => message(n, [n % 4096], 0));
+  const decoder = feed(recording, ...all.slice(0, 4096));
+  assert.equal(recording.ended, false, 'a sample that fits does not end it');
+  feed(recording, ...all.slice(4096));
+  recording.end('stopped');
+  decoder.finish();
+  assert.deepEqual(counts(recording), { ...good, samples: 4096, late: 40 });
+  assert.equal(recording.endReason, MEMORY_FULL);
+  assert.equal(recording.store.at(0)!.seconds, 0);
+  assert.equal(recording.nothingLost, true);
+  recording.addDamage();
+  assert.equal(recording.damaged, 0, 'damage after the end is no part of the recording');
+});
+
+test('INV-032: nothing was lost only when no count says otherwise', () => {
+  const loss = (change: (recording: Recording) => void): boolean => {
+    const recording = new Recording(setup());
+    feed(recording, message(0, [1], 0));
+    change(recording);
+    return recording.nothingLost;
+  };
+  assert.equal(loss((recording) => { recording.boardDropped = 0; }), true);
+  assert.equal(loss((recording) => feed(recording, message(2, [1], 0))), false);
+  assert.equal(loss((recording) => recording.addDamage()), false);
+  assert.equal(loss((recording) => feed(recording, message(1, [1], null))), false);
+  assert.equal(loss((recording) => { recording.boardDropped = 12; }), false);
+});
+
+test('INV-029, INV-065: the summary shows every peak and every change of level, at every zoom', () => {
+  const store = new SampleStore(1, 0b101, 64 * 1024 * 1024);
+  const total = 100_000;
+  for (let n = 0; n < total; n++) store.append(n / 1000, Int32Array.of(n === 54_321 ? 4000 : 2000), n === 33_333 ? 0b111 : 0b110);
+  for (const [columns, span] of [[1000, 100], [1000, 60], [300, 100], [2000, 20]]) {
+    const [min, max] = [new Int16Array(columns), new Int16Array(columns)];
+    const digital = { lows: new Uint16Array(columns), highs: new Uint16Array(columns) };
+    for (const [at, spike, pulse] of [[54.321, 4000, null], [33.333, null, 1]] as const) {
+      const from = Math.max(0, Math.min(100 - span, at - span / 2));
+      store.envelope(from, span / columns, columns, min, max, digital);
+      if (spike) assert.equal(Math.max(...max), spike, `${columns} columns of ${span} s`);
+      if (pulse) assert.equal(digital.highs.filter((highs) => highs & 1).length, 1, `${columns} columns of ${span} s`);
+      assert.ok(digital.highs.every((highs) => (highs & 0b10) === 0), 'a line that was not chosen');
+      assert.equal(Math.min(...min), 2000);
+    }
+  }
+});
+
+test('INV-030: missing samples and missing levels leave empty slots', () => {
+  const recording = new Recording(setup());
+  feed(recording, ...Array.from({ length: 1000 }, (_, n) => n).filter((n) => n < 400 || n >= 500)
+    .map((n) => message(n, [2000], n >= 700 && n < 800 ? null : 1)));
+  const [min, max] = [new Int16Array(100), new Int16Array(100)];
+  const digital = { lows: new Uint16Array(100), highs: new Uint16Array(100) };
+  recording.store.envelope(0, 0.01, 100, min, max, digital);
+  const empty = Array.from({ length: 100 }, (_, i) => i);
+  assert.deepEqual(empty.filter((i) => max[i] < min[i]), empty.slice(40, 50));
+  assert.deepEqual(empty.filter((i) => !digital.lows[i] && !digital.highs[i]), [...empty.slice(40, 50), ...empty.slice(70, 80)]);
+  assert.ok(digital.lows.every((lows) => lows === 0), 'a missing level is not low');
+});
