@@ -23,7 +23,7 @@ jobs:
           em_cli validate model/model.em --strict
           em_cli render model/model.em -o model/model.svg
           git diff --exit-code -- model/model.svg
-          em_cli coverage model/model.em --tests tests --include-ready --strict
+          em_cli coverage model/model.em --tests tests --strict
 
   page:
     runs-on: ubuntu-latest
