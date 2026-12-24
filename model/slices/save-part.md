@@ -12,7 +12,7 @@ The experimenter saves only the time that is on the screen. A long recording oft
 
 **This is a proposal.** Nobody has approved it, and no code exists.
 
-At 4,920 samples per second, a recording has more rows after 3.5 minutes than Excel can open. A full recording has 5.6 million rows, and Excel opens 1,048,576.
+Excel opens 1,048,576 rows, with the row of the names. A recording of 16 analog inputs at 4,920 samples per second has more after 3.6 minutes. One of digital lines alone, at 16,000 samples per second, has more after 66 seconds.
 
 ## Invariants
 
@@ -30,10 +30,11 @@ At 4,920 samples per second, a recording has more rows after 3.5 minutes than Ex
 | The recording has 919 missing samples, and none in the part | The page suggests a file name | Include `part`, `20s-30s` and `missing0`. |
 | The part has a gap at its start | The page suggests a file name | Count the samples that are missing inside the part. |
 | Only the part was saved | The person selects **Disconnect** | Ask before the page removes the recording. |
+| Digital lines were recorded for 66 seconds at 16,000 Hz, and the screen shows 60 seconds | The person saves the part | Write 960,000 rows and the row of the names. Excel can open them. |
 | A recording runs | The person looks for this command | Do not offer it. |
 | The recording is shorter than the window | The person looks at the command | Offer only the whole recording. |
 
 ## Open Questions
 
-- [ ] Is the part always the time on the screen? Recommendation: yes. The person sees what goes into the file, and the page needs no second way to choose a time. The longest window is 60 seconds, which is 295,000 rows at the highest rate.
-- [ ] With that answer, a part never has too many rows for Excel. Must **Save CSV** give the warning for the whole recording? Recommendation: yes, one line in the summary.
+- [ ] Is the part always the time on the screen? Recommendation: yes. The person sees what goes into the file, and the page needs no second way to choose a time. The longest window is 60 seconds. That is 960,000 rows at 16,000 samples per second, the highest rate of the simulated board.
+- [ ] With that answer, a part never has too many rows for Excel. Must **Save CSV** give the warning for the whole recording? Recommendation: yes, one line in the summary. Count the real rows and the row of the names, and not the minutes.

@@ -14,7 +14,7 @@ Approve or reject each one alone. A rejected proposal leaves the model with its 
 
 Slices: [save part](../../model/slices/save-part.md) and [show saved part](../../model/slices/show-saved-part.md).
 
-At the highest rate, a recording has too many rows for Excel after 3.5 minutes. The interesting part is often a few seconds long.
+At the highest rate of 16 analog inputs, a recording has too many rows for Excel after 3.6 minutes. With digital lines alone, that takes 66 seconds. The interesting part is often a few seconds long.
 
 ![Mock-up: a question with two choices, the part on the screen or everything](save-a-part.png)
 
@@ -44,7 +44,7 @@ A teacher can send a recording to a class, and each student can look at it witho
 
 ![Mock-up: the name of a file at the top, with its signals and its gaps](open-a-file.png)
 
-The risk is a file that somebody changed. Thus the page refuses a file with a wrong row, and never says that nothing was lost.
+The risk is a file that somebody changed. Thus the page refuses a file with a wrong row, and never says that nothing was lost. It opens a file only while no board is connected.
 
 No approved rule changes. The file takes more memory than the recording did, so measure that first.
 
