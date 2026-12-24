@@ -480,6 +480,7 @@ test('the page', { concurrency }, async (t) => {
     // While it runs, too.
     await page.click('#leave');
     assert.deepEqual((await dialog(page)).answers, ['Go back', 'Disconnect and discard']);
+    assert.match(await page.locator('#dialog-text').innerText(), /go back and select Stop, and then Save CSV\.$/);
     await page.keyboard.press('Escape');
     const count = await samples(page);
     await recorded(page, count + 50);

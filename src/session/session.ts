@@ -255,7 +255,8 @@ export class Session {
 
   /** After a lost connection: if this is the same board, what the page did to it before still counts. */
   continue(earlier: Session): boolean {
-    if (earlier.board.serial !== this.board.serial) return false;
+    const { serial } = this.board;
+    if (!/[^0]/.test(serial) || earlier.board.serial !== serial) return false; // two boards without a number are not the same one
     if (earlier.sdLogging === 'turned off') this.sdLogging = 'turned off';
     // A board on a battery keeps what the page wrote. After a restart, it has settings of its own again.
     for (const [setting, value] of earlier.written) {
