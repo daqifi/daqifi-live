@@ -145,24 +145,33 @@ test('random bytes never throw and never stall the stream behind them', () => {
   }
 });
 
-test('the reply behind a stop ends the stream, also behind a message that was cut off', () => {
-  const frame = encodeSample(new Writer(), 42_000, Int16Array.of(48, 13, 10), 0, 3, 0b111);
-  // A shorter cut takes the answer for the rest of its message. The page then asks again.
-  for (const cut of [0, 5, 8]) {
-    for (const [text, on] of [['0\r\n', false], ['1\r\n', true]] as const) {
-      const seen: (string | boolean)[] = [];
-      const decoder = new FrameDecoder({
-        sample: () => seen.push('sample') > 0, damaged: () => void seen.push('damaged'), status: () => {}, streaming: (state) => void seen.push(state),
-      });
-      decoder.reset('samples');
-      const bytes = [...frame, ...frame.subarray(0, frame.length - cut), ...new TextEncoder().encode(text)];
-      for (const byte of bytes) decoder.push(Uint8Array.of(byte));
-      if (cut > 0) {
-        assert.deepEqual([seen, decoder.endsWithReply], [['sample'], true]);
-        decoder.finish();
+test('INV-025: the answer behind a stop ends the stream, and never completes a message that was cut off', () => {
+  const answer = (text: string): number[] => [...new TextEncoder().encode(text)];
+  const run = (bytes: number[], whole: boolean): { seen: (string | boolean)[]; waits: boolean } => {
+    const seen: (string | boolean)[] = [];
+    const decoder = new FrameDecoder({
+      sample: ({ values, count }) => seen.push(values.slice(0, count).join(' ')) > 0,
+      damaged: () => void seen.push('damaged'), status: () => {}, streaming: (on) => void seen.push(on),
+    });
+    decoder.reset('samples');
+    decoder.expectAnswer();
+    for (const part of whole ? [bytes] : bytes.map((byte) => [byte])) decoder.push(Uint8Array.from(part));
+    const waits = decoder.endsWithReply;
+    if (waits) decoder.finish(); // the session does this when nothing more arrives
+    return { seen, waits };
+  };
+  // The last one has codes that end like an answer: 24 is the byte 0x30, and -7 and 5 give 0x0d and 0x0a.
+  for (const codes of [[48, 13, 10], [1, 2, 24], [2, 24, -7], [24, -7, 5]]) {
+    const frame = [...encodeSample(new Writer(), 42_000, Int16Array.from(codes), 0, 3, 0b111)];
+    const name = codes.join(' ');
+    for (const whole of [true, false]) {
+      for (const [text, on] of [['0\r\n', false], ['1\r\n', true]] as const) {
+        assert.deepEqual(run([...frame, ...frame, ...answer(text)], whole).seen, [name, name, on]);
+        for (let cut = 1; cut < frame.length; cut++) {
+          const { seen } = run([...frame, ...frame.slice(0, -cut), ...answer(text)], whole);
+          assert.deepEqual(seen, [name, 'damaged', on], `${name}: ${cut} bytes cut, ${whole ? 'in one read' : 'byte by byte'}`);
+        }
       }
-      assert.deepEqual(seen, cut === 0 ? ['sample', 'sample', on] : ['sample', 'damaged', on]);
-      assert.equal(decoder.endsWithReply, false);
     }
   }
 });

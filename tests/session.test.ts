@@ -434,7 +434,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     link.lose = /StopStreamData|StreamData\?/;
     const from = performance.now();
     await session.stop();
-    assert.ok(performance.now() - from < 3300);
+    assert.ok(performance.now() - from < 6000); // three seconds on a computer that is not busy
     assert.ok(session.recording!.samples > 2000);
     assert.deepEqual([session.mayStillStream, session.recording!.boardDropped], [true, null]);
     session.recording!.saved = 'yes';

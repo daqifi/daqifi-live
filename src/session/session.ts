@@ -318,6 +318,7 @@ export class Session {
    */
   private async stopStream(onEnd?: (stopped: boolean) => void): Promise<boolean> {
     this.streaming = null;
+    this.decoder.expectAnswer();
     await this.send(`${Scpi.stop}\r\n${Scpi.streamState}`);
     // Rounds and not a time, so that a page that hangs still reads what waited meanwhile.
     for (let round = 1, silent = 0; this.streaming === null && round <= STOP_MS / QUIET_MS && !this.isClosed(); round++) {

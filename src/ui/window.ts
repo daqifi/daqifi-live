@@ -52,6 +52,8 @@ export class TimeWindow {
   private listen(plot: HTMLCanvasElement, onRead: () => void): void {
     const { chart, view } = this;
     let drag: { x: number; end: number } | null = null;
+    /** The keys moved the reading line last. A pointer that leaves then does not take it away. */
+    let byKeys = false;
     plot.addEventListener('pointerdown', (event) => {
       drag = { x: event.offsetX, end: view.end };
       plot.setPointerCapture(event.pointerId);
@@ -59,6 +61,7 @@ export class TimeWindow {
     plot.addEventListener('pointermove', (event) => {
       if (!drag) {
         this.reading = Math.min(chart.plotWidth, event.offsetX);
+        byKeys = false;
       } else if (Math.abs(event.offsetX - drag.x) > 2) {
         this.reading = null;
         this.moveTo(drag.end - ((event.offsetX - drag.x) / chart.plotWidth) * view.span);
@@ -70,7 +73,7 @@ export class TimeWindow {
       });
     }
     plot.addEventListener('pointerleave', () => {
-      this.reading = null;
+      if (!byKeys) this.reading = null;
     });
     plot.addEventListener('wheel', (event) => {
       const sideways = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
@@ -82,6 +85,7 @@ export class TimeWindow {
       const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (step === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
+      byKeys = true;
       if (event.shiftKey) this.moveTo(view.end + step * view.span * 0.25);
       this.reading = Math.min(chart.plotWidth, Math.max(0, (this.reading ?? chart.plotWidth) + (event.shiftKey ? 0 : step * 8)));
       onRead();

@@ -276,8 +276,8 @@ let readTimer = 0;
 function readAloud(): void {
   clearTimeout(readTimer);
   readTimer = window.setTimeout(() => {
-    if (!shown || chart.cursor === null) return;
-    const { seconds, values } = valuesAt(shown, chart.cursor);
+    if (!shown || shown.samples === 0 || time.reading === null) return;
+    const { seconds, values } = valuesAt(shown, chart.timeAt(time.reading, time.view));
     const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
     const units = shown.setup.analog.length;
     $('reading').textContent = `${seconds.toFixed(3)} seconds. ${names.map((name, i) =>

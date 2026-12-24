@@ -56,6 +56,7 @@ export class FrameDecoder {
   };
   private isStatus = false;
   private expected: keyof typeof LONGEST = 'reply';
+  private ending = false;
 
   constructor(sink: FrameSink) {
     this.sink = sink;
@@ -69,6 +70,15 @@ export class FrameDecoder {
     this.start = this.end = 0;
     this.inDamage = false;
     this.expected = expected;
+    this.ending = false;
+  }
+
+  /**
+   * The board was asked if it streams. If the last message lost some bytes, the answer behind it can complete
+   * it and give a wrong value. So a message that can hold a part of the answer waits for what follows.
+   */
+  expectAnswer(): void {
+    this.ending = true;
   }
 
   /** Nothing more will come: a message that is still open was cut off. Whole ones can lie behind it. */
@@ -76,6 +86,7 @@ export class FrameDecoder {
     // An answer at the end stands apart, or the rest of the message in front of it could take it in.
     const answer = this.endsWithReply ? this.buffer[this.end - 3] : null;
     if (answer !== null) this.end -= 3;
+    this.ending = false;
     while (this.start < this.end) if (this.step(true) === Step.Wait) this.skip(1);
     if (answer !== null) this.sink.streaming?.(answer === 0x31);
     this.start = this.end = 0;
@@ -95,8 +106,13 @@ export class FrameDecoder {
 
   /** `0` or `1` and CR LF. No sample starts with that. */
   private isReply(at: number): boolean {
-    const { buffer } = this;
-    return at + 2 < this.end && (buffer[at] === 0x30 || buffer[at] === 0x31) && buffer[at + 1] === 0x0d && buffer[at + 2] === 0x0a;
+    return at + 2 < this.end && this.couldBeReply(at);
+  }
+
+  /** The same, for as many of its bytes as are here. */
+  private couldBeReply(at: number): boolean {
+    const { buffer, end } = this;
+    return (buffer[at] === 0x30 || buffer[at] === 0x31) && (at + 1 >= end || buffer[at + 1] === 0x0d) && (at + 2 >= end || buffer[at + 2] === 0x0a);
   }
 
   private append(chunk: Uint8Array): void {
@@ -139,6 +155,14 @@ export class FrameDecoder {
     if (frameEnd > end) return this.incomplete(at, body, length, anyFrameRead);
 
     if (!this.decode(body, frameEnd)) return this.skip(1);
+    if (this.ending) {
+      for (let taken = 1; taken <= 3; taken++) {
+        const from = frameEnd - taken;
+        if (from <= at || !this.couldBeReply(from)) continue;
+        if (from + 3 > end || (taken === 3 && end === frameEnd)) return Step.Wait;
+        if (taken < 3) return this.skip(from - at);
+      }
+    }
     if (this.isStatus) {
       if (this.expected === 'samples') return this.skip(1);
       const status = decodeStatus(buffer, body, frameEnd);
