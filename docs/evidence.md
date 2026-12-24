@@ -28,7 +28,7 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 
 - The page asks four questions on one line: `SYSTem:StreamData?;:SYSTem:STReam:INTerface?;:SYSTem:STORage:SD:ENAble?;:SYSTem:ECHO?`. The answers come back on one line, such as `1;0;0;1`. The page can find that line between the samples of a stream. The firmware source supports this. No board has been asked yet.
 - The page leaves a stream to the SD card or to WiFi alone until the person allows the stop. It stops a stream that goes to USB only.
-- After a release, the simulated board had its earlier inputs, digital port, monitoring, stream format, stream target, power state and echo.
+- After a release, the simulated board had its earlier inputs, digital port, monitoring, stream format, power state and echo. Its stream target was USB.
 - The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
 - A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
 - The source of Chromium decides which setting helps an administrator, read on 2026-12-24. The prompt checks `SerialAskForUrls`, `SerialBlockedForUrls` and `DefaultSerialGuardSetting`. `SerialAllowUsbDevicesForUrls` counts only for a page that opens a device without a prompt. This page named that setting before, and it would not have helped.
