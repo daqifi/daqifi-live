@@ -192,12 +192,13 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .bar-end { gap: 0; }
   .bar-end button { padding: 0 7px; font-size: 14px; white-space: nowrap; }
   #simulated { padding: 1px 6px; font-size: 12px; white-space: nowrap; }
-  .segments b { display: none; }
+  .segments b { padding: 0 4px; font-size: 12px; }
   .segments span { padding: 0 7px; }
   .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); }
   .terminals { grid-template: auto / minmax(0, 1fr); gap: 6px; }
-  .bank { flex-direction: row; align-items: center; }
-  .bank h3 { display: none; }
+  .bank { flex-flow: row wrap; align-items: center; }
+  .bank h3 { flex-basis: 100%; padding-bottom: 1px; }
+  .pins { min-width: 0; }
   .pins { grid-template: repeat(2, 32px) / repeat(8, 1fr); }
   .pin { flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 10px; }
   .pin i { width: 10px; height: 10px; }
@@ -208,6 +209,11 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .welcome-text { padding: 24px; justify-content: flex-start; }
   #backdrop { mask-image: linear-gradient(180deg, transparent 55%, #000 80%); }
   .facts { gap: 0 14px; }
+}
+/* The loss and the state of the file stay in sight, if there is room for them. */
+@media (max-width: 760px) and (min-height: 480px) {
+  html { scroll-padding-bottom: 72px; }
+  .footer { position: sticky; bottom: 0; z-index: 1; margin: 0 -12px; padding: 6px 16px; background: var(--bench); }
 }
 /* A phone in the hand, or a zoom of 400 % on a laptop. */
 @media (max-width: 420px) {

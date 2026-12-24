@@ -13,6 +13,8 @@ export class TestLink implements Transport {
   lose: { test(command: string): boolean } | null = null;
   /** The next bytes from the board that never reach the page. */
   bytesToLose = 0;
+  /** The browser loses all but this many bytes of the next chunk, and one more chunk, and says so. */
+  cutInside: number | null = null;
   /** Keeps the bytes from the board waiting. */
   hold = false;
   /** The transport takes nothing more, as when the board has stopped reading. */
@@ -79,6 +81,12 @@ export class TestLink implements Transport {
   private read(): void {
     while (this.board.available > 0 && !this.hold) {
       const chunk = this.board.read(4096);
+      if (this.cutInside !== null && this.board.streaming) {
+        this.events?.onData(chunk.slice(0, this.cutInside));
+        this.events?.onCut();
+        this.cutInside = null;
+        continue;
+      }
       const lost = Math.min(this.bytesToLose, chunk.length);
       this.bytesToLose -= lost;
       const text = this.garble && new TextDecoder().decode(chunk);

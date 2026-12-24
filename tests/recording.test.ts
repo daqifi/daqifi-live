@@ -86,6 +86,40 @@ test('INV-024: a clock that a person sets forward does not make a gap longer, on
   assert.deepEqual([seconds, clock.missing], [300, 21]);
 });
 
+test('INV-023, INV-024: a clock that was just set forward does not make a gap longer', () => {
+  // [clock set forward by, seconds until a sample is lost]
+  for (const [forward, later] of [[60, 5], [3600, 5], [3600, 59], [86_400, 5]]) {
+    const recording = new Recording(setup({ digital: [], limitBytes: 1e8 }));
+    for (let n = 0; n <= 200_000; n++) {
+      if (n === (95 + later) * 1000) continue;
+      const kept = recording.add({ ticks: (1 + n * PERIOD) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + n + (n > 95_000 ? forward * 1000 : 0));
+      assert.ok(kept);
+    }
+    assert.deepEqual([recording.store.latest, recording.missing], [200, 1], `${forward} s, ${later} s later`);
+  }
+});
+
+test('INV-023, INV-024: a clock that is corrected when the computer wakes up does not change the gap', () => {
+  for (const correction of [-300, 300]) {
+    const recording = new Recording(setup({ digital: [], limitBytes: 1e8 }));
+    for (let n = 0; n <= 900_000; n++) {
+      if (n > 100_000 && n < 700_000) continue;
+      recording.add({ ticks: (1 + n * PERIOD) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + n + (n >= 700_000 ? correction * 1000 : 0));
+    }
+    // Two samples do not fit the clock, and the third one is believed.
+    assert.deepEqual([recording.store.latest, recording.missing], [900, 599_999 + 2], String(correction));
+  }
+});
+
+test('INV-030: a time in a gap has no value', () => {
+  const recording = new Recording(setup());
+  feed(recording, ...[0, 1, 2, 3, 9, 10].map((n) => message(n, [n], 0)));
+  const code = (ms: number): number | null | undefined => recording.at(ms / 1000)?.codes[0];
+  assert.deepEqual([0, 1.4, 3, 4, 6, 8, 9, 10, 12].map(code), [0, 1, 3, 3, undefined, 9, 9, 10, 10]);
+});
+
 test('INV-023, INV-056: a stamp of 0, which the board sends as 1, moves neither the rate nor the raster', () => {
   const period = 8536; // 4,921 Hz, as the board rounds it
   for (let zeroAt = 0; zeroAt < 5; zeroAt++) {

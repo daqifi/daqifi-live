@@ -12,6 +12,8 @@ export class SampleClock {
   /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
   private static readonly LATE = 25e-6;
   private static readonly MINUTE = 60_000;
+  /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
+  private static readonly WRAPS = 150;
   private readonly tickHz: number;
   /** The period that was asked for. The board rounds it up to whole cycles of its timer. */
   private readonly requested: number;
@@ -32,6 +34,7 @@ export class SampleClock {
   /** Steps with a gap from before the period was known. */
   private earlyGaps: number[] = [];
   private suspects = 0;
+  private clockIsWrong = false;
   /** Without exact stamps, one step says little about the rate. All of them together do. */
   private periods = 0;
 
@@ -53,10 +56,12 @@ export class SampleClock {
 
   /**
    * Whether a stamp fits the raster of the ones before. Damaged bytes can look like a sample with a wrong
-   * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved.
+   * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved, or
+   * the clock of the computer is wrong.
    */
   accepts(ticks: number, now: number): boolean {
     if (!this.started) return true;
+    this.clockIsWrong = this.suspects === 2;
     const step = this.step(this.stampOf(ticks), now);
     const period = this.period || this.requested;
     const periods = Math.round(step / period);
@@ -66,12 +71,14 @@ export class SampleClock {
       this.suspects = 0;
       return true;
     }
+    this.clockIsWrong = false;
     return false;
   }
 
   next(sent: number, now: number): number {
     const ticks = this.stampOf(sent);
     const step = this.started ? this.step(ticks, now) : 0;
+    this.clockIsWrong = false;
     const unsure = ticks === 1 || this.previous === 1; // one of them can be a 0, and the step is then one tick off
     this.previous = ticks;
     if (!this.started) {
@@ -111,8 +118,28 @@ export class SampleClock {
     const step = (ticks - this.previous) >>> 0;
     if (step <= 1.5 * this.requested) return step; // no gap, whatever the clock of the computer says
     const sinceFirst = ((now - Math.min(this.origin, this.originBefore)) / 1000) * this.tickHz;
-    const wraps = Math.round((sinceFirst - this.elapsed - step) / 2 ** 32);
-    return step + Math.max(0, wraps) * 2 ** 32;
+    const byClock = Math.max(0, Math.round((sinceFirst - this.elapsed - step) / 2 ** 32));
+    return step + this.wraps(step, byClock) * 2 ** 32;
+  }
+
+  /**
+   * A person or a time server can have set the clock of the computer. With exact stamps, only a few numbers of
+   * wraps put a sample on the raster: at the usual rates, none fits by chance within hours of the right one.
+   */
+  private wraps(step: number, byClock: number): number {
+    const { period } = this;
+    if (!this.exact || period === 0) return byClock;
+    const fits = (wraps: number): boolean => {
+      const rest = (step + wraps * 2 ** 32) % period;
+      return wraps >= 0 && (rest <= 1 || rest >= period - 1);
+    };
+    if (fits(byClock)) return byClock;
+    if (fits(0)) return 0;
+    for (let away = 1; this.clockIsWrong && away <= SampleClock.WRAPS; away++) {
+      const near = [byClock - away, byClock + away].find(fits);
+      if (near !== undefined) return near;
+    }
+    return byClock;
   }
 
   private lost(step: number): number {

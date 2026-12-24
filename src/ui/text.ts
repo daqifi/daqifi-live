@@ -43,9 +43,13 @@ export function boardText({ simulated, board, phase }: Session): { name: string;
 export function notes(session: Session): string[] {
   const { phase, recording, limits, requestedHz, choice } = session;
   // The text at the end of the recording gives the cause, if there is one.
-  if (phase === 'closed') return session.lostReason === null || recording?.endReason === session.lostReason ? [] : [session.lostReason];
+  if (phase === 'closed') {
+    if (session.lostReason === null) return [];
+    return [...(recording?.endReason === session.lostReason ? [] : [session.lostReason]), 'Plug the board in, then select Connect again.'];
+  }
   if (phase === 'recording' && recording) {
     return [
+      recording.silent && `No samples since ${duration(recording.store.latest)}. Check the board and its cable.`,
       recording.secondsLeft < 60 && 'Less than one minute of memory is left. The recording will then stop.',
       'Stop to change the inputs or the rate.',
       recording.setup.monitoringPaused && 'The board paused its voltage and temperature checks.',
@@ -58,7 +62,7 @@ export function notes(session: Session): string[] {
     session.mayStillStream && 'The board did not confirm the stop. It can still be streaming.',
     session.monitoringUnconfirmed && 'The board did not confirm that its voltage and temperature checks are on again.',
     session.pausesMonitoring(requestedHz) && `Above ${hertz(limits.monitored)} the board pauses its own voltage and temperature checks.`,
-    choice.digital !== 0 && `A pulse on a digital line can be missed if it is shorter than ${period(requestedHz)}.`,
+    choice.digital !== 0 && `At ${hertz(requestedHz)}, a pulse on a digital line can be missed if it is shorter than ${period(requestedHz)}.`,
   ].filter((note) => typeof note === 'string');
 }
 
@@ -69,17 +73,19 @@ export interface Fact {
 }
 
 /** The counts stay apart: one damaged part can also leave a gap. No count from the board is not the same as zero. */
-export function lossText({ missing, damaged, incomplete, discardedAtStop, lostAtEnds, boardDropped, boardAgrees, nothingLost }: Recording): string {
+export function lossText({ setup, measuredHz, missing, damaged, incomplete, discardedAtStop, lostAtEnds, boardDropped, boardAgrees, nothingLost, silent }: Recording): string {
   if (nothingLost) return 'None';
+  const hz = measuredHz ?? setup.requestedHz;
   const count = (value: number | null, word: string): string | false => value !== null && value > 0 && `${grouped.format(value)} ${word}`;
   return [
-    `${grouped.format(missing)} missing`,
+    `${grouped.format(missing)} missing${missing / hz >= 0.1 ? ` (${grouped.format(missing / hz)} s)` : ''}`,
     count(damaged, 'damaged'),
     count(incomplete, 'incomplete'),
     count(lostAtEnds, 'lost at the start or the end'),
     count(discardedAtStop, 'discarded at the stop'),
+    silent && 'no samples arrive now',
     boardDropped === null ? 'no count from the board' : (discardedAtStop === null || lostAtEnds === null) && 'the end is not checked',
-    typeof boardDropped === 'number' && !boardAgrees && `the board counted ${grouped.format(boardDropped)}`,
+    typeof boardDropped === 'number' && !boardAgrees && `the board says that it dropped ${boardDropped === 0 ? 'none' : grouped.format(boardDropped)}`,
   ].filter((part) => typeof part === 'string').join(' · ');
 }
 
@@ -190,12 +196,14 @@ export function missingSupport({ secure, serial }: { secure: boolean; serial: bo
 
 /** Before an unsaved recording is lost. */
 export function discardQuestion({ saved }: Recording, action: string): Question {
-  return {
+  return saved === 'download started' ? {
+    title: 'Is the file complete?',
+    text: 'The browser does not tell this page if the download was completed. Look for the file in your downloads. If you go on, the file stays, and the page removes its own copy.',
+    answers: ['Go back', action],
+  } : {
     title: 'This recording is not saved',
-    text: saved === 'download started'
-      ? 'The browser does not tell this page if the download was completed. Look for the file first. The recording is only in this page.'
-      : 'It is only in this page. If you go on, it is lost.',
-    answers: ['Keep the recording', action],
+    text: 'It is only in this page. If you go on, it is lost. To save it, go back and select Save CSV.',
+    answers: ['Go back', action],
   };
 }
 
