@@ -93,17 +93,31 @@ test('INV-065: a line that is high for one sample in a minute shows a pulse, at 
   }
 });
 
-test('INV-030: a wide gap cuts the line of each input, and no line crosses it', () => {
-  const recording = record(3000, (n) => (n >= 2000 && n < 2100 ? null : { code: 1000, levels: 1 }), 1, 1);
-  for (const span of [1, 2, 5, 10]) {
-    const { lines, boxes } = draw(recording, span);
-    assert.equal(lines.length, 4, `${span} s`);
-    const at = (seconds: number): number => 900 * (1 - (recording.store.latest - seconds) / span);
-    for (const part of [...lines, ...boxes]) {
-      const [left, right] = [Math.min(...part.map(([x]) => x)), Math.max(...part.map(([x]) => x))];
-      assert.ok(right <= at(1.999) + 2 || left >= at(2.1) - 2, `${span} s: ${left} to ${right}`);
+test('INV-030: a gap of any width cuts the line of each input, at every zoom', () => {
+  // A gap can start anywhere in a pixel. At 60 seconds, one pixel is 67 samples.
+  for (const [from, count] of [[2000, 100], [2020, 100], [2047, 100], [2010, 3]]) {
+    const recording = record(3000, (n) => (n >= from && n < from + count ? null : { code: 1000 + (n % 60), levels: n & 1 }), 1, 1);
+    for (const span of WINDOWS) {
+      if (count === 3 && span < 5) continue; // fewer than two samples in a pixel: the samples themselves are drawn
+      const { lines, boxes } = draw(recording, span);
+      const at = (n: number): number => 900 * (1 - (recording.store.latest - n / 1000) / span);
+      assert.equal(lines.length, 4, `${count} from ${from}, ${span} s`);
+      for (const [name, [before, after]] of [['analog', lines.slice(0, 2)], ['digital', lines.slice(2, 4)]] as const) {
+        const [left, right] = [Math.max(...before.map(([x]) => x)), Math.min(...after.map(([x]) => x))];
+        const what = `${name}, ${count} from ${from}, ${span} s: ${left} to ${right}`;
+        assert.ok(right - left >= 2.2, what);
+        assert.ok(left <= at(from - 1) + 1.6 && right >= at(from + count) - 2.6, what);
+        for (const [[start], [end]] of boxes) assert.ok(end <= left + 0.6 || start >= right - 0.6 || start < 0, `${what}, area ${start} to ${end}`);
+      }
     }
   }
+});
+
+test('INV-029, INV-030: with a gap in each pixel the line becomes dashes, and a peak still shows', () => {
+  const recording = record(60_000, (n) => (n % 40 < 4 ? null : { code: n === 59_700 ? 4095 : 2048 }));
+  const { lines, heights } = draw(recording, 60);
+  assert.ok(lines.length > 280 && lines.length < 320, String(lines.length));
+  assert.ok(Math.min(...heights) < 12);
 });
 
 test('INV-030: a sample between two gaps can be seen', () => {

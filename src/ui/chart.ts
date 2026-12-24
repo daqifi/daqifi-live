@@ -52,6 +52,9 @@ export class Chart {
   private digitalHeight = 0;
   private min = new Int16Array(0);
   private max = new Int16Array(0);
+  /** The slots that go on after a gap, and how many pixels each slot moves to the side for the gap next to it. */
+  private gaps = new Uint8Array(0);
+  private moves = new Int8Array(0);
   private digital: DigitalEnvelope = { lows: new Uint16Array(0), highs: new Uint16Array(0) };
   /** The range each strip shows now. In "fit" it moves smoothly to the range of its data. */
   private ranges: [number, number][] = [];
@@ -104,6 +107,8 @@ export class Chart {
     const shift = first - (view.end - view.span) / perColumn;
     this.reserve(columns);
     store.envelope(first * perColumn, perColumn, columns, this.min, this.max, this.digital);
+    store.gaps(first * perColumn, perColumn, columns, 1.5 / rate, this.gaps);
+    this.makeRoom(first, columns);
     // Fewer than two samples in a slot: draw the samples themselves, joined by lines.
     const sparse = rate * perColumn < 2;
 
@@ -168,7 +173,33 @@ export class Chart {
       this.min = new Int16Array(size);
       this.max = new Int16Array(size);
     }
+    if (this.gaps.length < columns) {
+      this.gaps = new Uint8Array(columns);
+      this.moves = new Int8Array(columns);
+    }
     if (this.digital.lows.length < columns) this.digital = { lows: new Uint16Array(columns), highs: new Uint16Array(columns) };
+  }
+
+  /**
+   * A gap that is narrower than a pixel would not show. So the slots on both sides of a gap move one pixel away from
+   * it. That hides no peak. With many gaps next to each other, the line becomes a row of dashes, three pixels each.
+   */
+  private makeRoom(first: number, columns: number): void {
+    const { gaps, moves } = this;
+    moves.fill(0, 0, columns);
+    let earlier = -3;
+    for (let column = 0; column < columns; column++) {
+      if (gaps[column] === 0) continue;
+      const crowded = column - earlier < 3;
+      earlier = column;
+      // The slots have fixed times, so the dashes move with the strip and do not flicker.
+      if (crowded && (first + column) % 3 !== 0) {
+        gaps[column] = 0;
+        continue;
+      }
+      moves[column]++;
+      if (column > 0) moves[column - 1]--;
+    }
   }
 
   // --- analog strips ------------------------------------------------------------------------------
@@ -229,7 +260,7 @@ export class Chart {
   }
 
   private traceEnvelope(lane: number, columns: number, shift: number, y: (code: number) => number): void {
-    const { context, min, max } = this;
+    const { context, min, max, gaps, moves } = this;
     let drawing = false;
     for (let column = 0; column < columns; column++) {
       const low = min[lane * columns + column];
@@ -238,8 +269,8 @@ export class Chart {
         drawing = false;
         continue;
       }
-      const x = column + shift;
-      if (!drawing) context.moveTo(x - START, y(high));
+      const x = column + shift + moves[column];
+      if (!drawing || gaps[column] === 1) context.moveTo(x - START, y(high));
       context.lineTo(x, y(high));
       context.lineTo(x, y(low));
       drawing = true;
@@ -332,6 +363,7 @@ export class Chart {
         previous = { seconds, x, y };
       });
     } else {
+      const { gaps, moves } = this;
       const { lows, highs } = this.digital;
       let previous: number | null = null;
       for (let column = 0; column < columns; column++) {
@@ -340,7 +372,8 @@ export class Chart {
           previous = null;
           continue;
         }
-        const x = column + shift;
+        const x = column + shift + moves[column];
+        if (gaps[column] === 1) previous = null;
         if (wasHigh) area.rect(x - 0.5, high, 1, low - high);
         // A slot with both levels has a change in it: the line goes to the other level.
         const y: number = wasHigh && wasLow ? (previous === high ? low : high) : wasHigh ? high : low;

@@ -22,6 +22,8 @@ interface Block {
   /** The levels of the digital lines, one bit each, and whether the sample had them. */
   levels: Uint16Array;
   present: Uint8Array;
+  /** One mark per LEVELS[0] samples: there is a gap before one of them. */
+  gaps: Uint8Array;
   summaries: Summary[];
 }
 
@@ -63,7 +65,7 @@ export class SampleStore {
 
   static blockBytes(channels: number, lines: number): number {
     const buckets = LEVELS.reduce((sum, size) => sum + BLOCK / size, 0);
-    return BLOCK * 8 + channels * 2 * (BLOCK + 2 * buckets) + (lines === 0 ? 0 : 3 * BLOCK + 4 * buckets);
+    return BLOCK * 8 + BLOCK / LEVELS[0] + channels * 2 * (BLOCK + 2 * buckets) + (lines === 0 ? 0 : 3 * BLOCK + 4 * buckets);
   }
 
   get bytes(): number {
@@ -75,8 +77,11 @@ export class SampleStore {
     return this.maxBlocks * BLOCK - this.length;
   }
 
-  /** Adds a sample, or returns false when it does not fit. `levels` is null for a sample without them. */
-  append(seconds: number, values: Int32Array, levels: number | null): boolean {
+  /**
+   * Adds a sample, or returns false when it does not fit. `levels` is null for a sample without them, and
+   * `afterGap` says that samples are missing in front of it.
+   */
+  append(seconds: number, values: Int32Array, levels: number | null, afterGap = false): boolean {
     let block = this.blocks[this.blocks.length - 1];
     if (block === undefined || block.length === BLOCK) {
       if (this.blocks.length === this.maxBlocks) return false;
@@ -84,6 +89,7 @@ export class SampleStore {
     }
     const i = block.length++;
     block.times[i] = seconds;
+    if (afterGap) block.gaps[Math.floor(i / LEVELS[0])] = 1;
     const { codes, summaries } = block;
     for (let c = 0; c < this.channels; c++) {
       const missing = values[c] === MISSING;
@@ -124,6 +130,7 @@ export class SampleStore {
       codes: new Int16Array(BLOCK * this.channels),
       levels: new Uint16Array(BLOCK * digital),
       present: new Uint8Array(BLOCK * digital),
+      gaps: new Uint8Array(BLOCK / LEVELS[0]),
       summaries: LEVELS.map((size) => ({
         min: new Int16Array((BLOCK / size) * this.channels), max: new Int16Array((BLOCK / size) * this.channels),
         lows: new Uint16Array((BLOCK / size) * digital), highs: new Uint16Array((BLOCK / size) * digital),
@@ -179,6 +186,28 @@ export class SampleStore {
         } else if (present[i] === 1) {
           digital.lows[column] |= ~levels[i] & this.lines;
           digital.highs[column] |= levels[i];
+        }
+      }
+    }
+  }
+
+  /**
+   * Marks each of the same slots in which the samples go on after a gap. A gap can be narrower than a slot, and the
+   * slots on both sides are then full. `longest` is the longest step, in seconds, between two samples without a gap.
+   */
+  gaps(from: number, secondsPerColumn: number, columns: number, longest: number, marks: Uint8Array): void {
+    marks.fill(0, 0, columns);
+    const to = from + secondsPerColumn * columns;
+    for (let b = this.firstBlock(from); b < this.blocks.length && this.blocks[b].times[0] < to; b++) {
+      const { times, length, gaps } = this.blocks[b];
+      for (let bucket = 0; bucket * LEVELS[0] < length; bucket++) {
+        if (gaps[bucket] === 0) continue;
+        const first = bucket * LEVELS[0];
+        for (let i = first; i < Math.min(first + LEVELS[0], length); i++) {
+          const before = i > 0 ? times[i - 1] : b > 0 ? this.blocks[b - 1].times[BLOCK - 1] : times[i];
+          if (times[i] - before <= longest) continue;
+          const column = Math.floor((times[i] - from) / secondsPerColumn);
+          if (column >= 0 && column < columns) marks[column] = 1;
         }
       }
     }
