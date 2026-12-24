@@ -442,21 +442,69 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     }
   });
 
-  it('INV-009: the same if that stream starts right before the one of the page', async () => {
-    const { session, board, link } = await connect({ mask: 1 });
-    await session.choose({ analog: 1, digital: 0 });
-    const { receive } = board;
-    board.receive = (chunk) => {
-      if (new TextDecoder().decode(chunk).startsWith('SYSTem:StartStreamData')) {
-        board.receive = receive;
-        another(board, ...TO_CARD);
+  it('INV-009: the same if that stream starts right before the one of the page, also without an answer', async () => {
+    for (const lines of [TO_CARD, TO_WIFI]) {
+      for (const lose of [null, /StreamData\?/]) {
+        const { session, board, link } = await connect({ mask: 1 });
+        await session.choose({ analog: 1, digital: 0 });
+        link.before(/StartStreamData/, () => {
+          another(board, ...lines);
+          link.lose = lose;
+        });
+        await assert.rejects(session.start(), lose ? /did not confirm the stop.*Look if another program/ : /Another program started a stream/);
+        assert.deepEqual([board.streaming, stops(link), session.recording], [true, 0, null], lines[0]);
+        await session.release();
+        assert.deepEqual([board.streaming, stops(link)], [true, 0], lines[0]);
       }
-      receive.call(board, chunk);
-    };
-    await assert.rejects(session.start(), /Another program started a stream/);
-    assert.deepEqual([board.streaming, stops(link), session.recording], [true, 0, null]);
-    await session.release();
-    assert.equal(board.streaming, true);
+    }
+  });
+
+  it('INV-009: a stop that was not confirmed is tried again only for the stream of the page', async () => {
+    for (const lines of [null, TO_CARD, TO_WIFI, [TO_CARD[0], 'SYSTem:STReam:INTerface 3', TO_CARD[2]]]) {
+      for (const next of ['start', 'choose', 'release'] as const) {
+        const { session, board, link } = await connect({ mask: 1 });
+        await session.choose({ analog: 1, digital: 0 });
+        session.requestedHz = 100;
+        await session.start();
+        link.lose = /StopStreamData/;
+        await session.stop();
+        link.lose = null;
+        const { samples } = session.recording!;
+        assert.deepEqual([session.mayStillStream, samples > 0], [true, true]);
+        session.recording!.saved = 'yes';
+        if (lines) another(board, 'SYSTem:StopStreamData', ...lines);
+        const sent = stops(link);
+        const done = next === 'choose' ? session.choose({ analog: 2, digital: 0 }) : session[next]();
+        if (lines && next !== 'release') await assert.rejects(done, /Another program started a stream/);
+        else await done;
+        assert.deepEqual([stops(link) - sent, board.streaming], [lines ? 0 : 1, lines !== null || next === 'start'], `${lines} ${next}`);
+        if (lines) assert.equal(session.recording!.samples, samples, 'the earlier recording stays');
+        await session.release();
+        assert.equal(board.streaming, lines !== null);
+      }
+    }
+  });
+
+  it('INV-009, INV-034: a recording that another program took over ends with its samples, and the other one goes on', async () => {
+    for (const lines of [TO_CARD, TO_WIFI, [TO_CARD[0], 'SYSTem:STReam:INTerface 3', TO_CARD[2]]]) {
+      for (const how of ['the person stops', 'the page notices'] as const) {
+        const both = lines[1].endsWith('3'); // its samples come to the page too, so there is nothing to notice
+        if (both && how === 'the page notices') continue;
+        const { session, board, link } = await connect({ mask: 1 });
+        await session.choose({ analog: 1, digital: 0 });
+        session.requestedHz = 100;
+        await session.start();
+        await sleep(200);
+        another(board, 'SYSTem:StopStreamData', ...lines);
+        if (how === 'the person stops') await session.stop();
+        else for (let i = 0; i < 50 && !session.recording!.ended; i++) await sleep(100);
+        const { samples, ended, endReason, nothingLost } = session.recording!;
+        assert.deepEqual([samples > 10, ended, endReason, nothingLost],
+          [true, true, 'Another program started its own stream on this board.', false], `${lines} ${how}`);
+        await session.release();
+        assert.deepEqual([board.streaming, stops(link)], [true, 0], `${lines} ${how}`);
+      }
+    }
   });
 
   it('INV-008: SD logging that another program turned on is off again before the start, and the page says so', async () => {
