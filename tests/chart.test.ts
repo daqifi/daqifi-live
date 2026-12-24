@@ -113,6 +113,18 @@ test('INV-030: a gap of any width cuts the line of each input, at every zoom', (
   }
 });
 
+test('INV-030: a value that is missing cuts the line of that input only, at every zoom', () => {
+  for (const [lacks, cut] of [[{ code: 1000, levels: null }, 'DIO0'], [{ code: null, levels: 1 }, 'AI0']] as const) {
+    const recording = record(3000, (n) => (n >= 2020 && n < 2120 ? lacks : { code: 1000, levels: 1 }), 1, 1);
+    for (const span of WINDOWS) {
+      const { lines } = draw(recording, span);
+      // DIO0 is high in the lowest strip, and AI0 is above it.
+      const [analog, digital] = [lines.filter(([[, y]]) => y < HEIGHT / 2 + 45).length, lines.filter(([[, y]]) => y >= HEIGHT / 2 + 45).length];
+      assert.deepEqual([analog, digital], cut === 'AI0' ? [2, 1] : [1, 2], `${cut}, ${span} s: ${lines.map(([[, y]]) => y)}`);
+    }
+  }
+});
+
 test('INV-029, INV-030: with a gap in each pixel the line becomes dashes, and a peak still shows', () => {
   const recording = record(60_000, (n) => (n % 40 < 4 ? null : { code: n === 59_700 ? 4095 : 2048 }));
   const { lines, heights } = draw(recording, 60);
