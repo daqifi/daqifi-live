@@ -196,8 +196,10 @@ export class Session {
 
   private async prepare(): Promise<void> {
     for (const setting of settingNames) this.found.set(setting, Number(await this.ask(SETTINGS[setting].query, isNumber)));
-    // A stream to the card needs SD logging. That stays off, and the board then goes back to USB by itself.
-    if (this.found.get('target')! >= 2) this.found.set('target', 0);
+    // The target stays on USB (0), which means "the connection that the start comes from". WiFi can be there only because
+    // the last stream went over WiFi, and a stream that is started over USB would then go to nobody. A stream to the card
+    // needs SD logging, and that stays off.
+    this.found.set('target', 0);
     const sdLoggingFound = (await this.ask(Scpi.sdLoggingState, isNumber)) === '1';
     // An error that another program left would look like the answer to the first change.
     for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);

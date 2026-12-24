@@ -42,7 +42,7 @@ On 2026-12-24, every command that the page sends was compared with the source of
 - The board refuses to turn SD logging off while it still closes a file. The firmware source mentions waits of more than 100 seconds. The page tries for 10 seconds.
 - Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds, and the page accepts about 25.
 
-One difference stays. A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that. The page then puts WiFi back at the release, and another program that starts a USB stream without setting the target gets no samples. The board gives no sign that tells the two cases apart.
+A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that, and gives no sign that tells the two cases apart. The page leaves the target on USB, which means "the connection that the start comes from". A program on WiFi can then still start a stream over WiFi.
 
 ## The proof of concept
 

@@ -222,7 +222,7 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
       {}, { echo: 0, format: 2, mask: 0b1010, digitalPort: true, monitoring: false }, { power: 0, mask: 0 }, { stream: 'wifi', echo: -1 },
     ] satisfies BoardState[]) {
       const { session, board } = prepare(state);
-      const before = board.settings;
+      const before = { ...board.settings, target: 0 }; // INV-067
       await session.open({ allowStopOf: 'streaming over WiFi' });
       await session.choose({ analog: 0xffff, digital: 0 });
       session.requestedHz = 4921;
@@ -232,6 +232,13 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
       assert.deepEqual([board.settings, board.streaming, notRestored, sdLoggingTurnedOff], [before, false, [], false]);
       assert.equal(session.recording!.nothingLost, true);
     }
+  });
+
+  it('INV-067: the stream target stays on USB, also if it was WiFi', async () => {
+    const { session, board } = prepare({ stream: 'wifi' });
+    await session.open({ allowStopOf: 'streaming over WiFi' });
+    const { notRestored } = await session.release();
+    assert.deepEqual([board.settings.target, notRestored], [0, []]);
   });
 
   it('INV-054: SD logging stays off, and the page says that it was on', async () => {
