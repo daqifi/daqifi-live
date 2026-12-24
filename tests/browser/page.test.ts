@@ -629,7 +629,14 @@ test('the page', { concurrency }, async (t) => {
       .filter((one) => one.getClientRects().length > 0 && !one.closest('.hidden, svg') && one.getBoundingClientRect().right > innerWidth + 1)
       .map((one) => `${one.tagName}#${one.id}.${one.className} ${Math.round(one.getBoundingClientRect().right)}`));
     assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
-    await connect(page);
+    // The button that gets the focus is in view, also when the person had to scroll to the one before.
+    await page.locator('#connect').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const { top, bottom } = document.activeElement!.getBoundingClientRect();
+      return document.activeElement!.id === 'run' && top >= 0 && bottom <= innerHeight;
+    });
+    await highestRate(page, /Hz/);
     await page.click('#run');
     await recorded(page, 100);
     assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
