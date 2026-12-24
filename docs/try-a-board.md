@@ -76,7 +76,8 @@ If all went well, send the text and the files of the script too. They become the
 
 | Change | When | How it comes back |
 | --- | --- | --- |
-| Which inputs are on, the digital port, the stream format, the stream target, the echo of commands, and the board's own voltage and temperature checks | Part 1, and steps 1 to 8 | The script does it at its end, and the page at **Disconnect**. Both read the settings back. |
+| Which inputs are on, the digital port, the stream format, the stream target (USB or WiFi), the echo of commands, and the board's own voltage and temperature checks | Part 1, and steps 1 to 8 | The script does it at its end, and the page at **Disconnect**. Both read the settings back. |
+| A stream target on the SD card goes to USB. | Part 1, and part 2 step 1 | It stays on USB, because SD logging is off. The DAQiFi app sets the target when you record to the card. |
 | A board in standby is switched on. | Part 1, step 1 and step 8 | In the same way |
 | SD logging goes off, if it was on. The script asks first. The page does it at step 1 and says so at step 9. | Part 1, step 1 | It stays off. Otherwise the next stream over USB would write over the last recording on the card. The DAQiFi app turns it on when you record to the card. It is also off each time the board gets power. |
 | The rate of the last stream | Each start | It stays. Each program gives its own rate when it starts a stream. |

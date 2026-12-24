@@ -172,14 +172,16 @@ if (Object.keys(before).length > 0 && !lost) {
   try {
     await sleep(300);
     const now = await readSettings();
-    const silent = Object.values(now).includes('');
-    if (!silent) {
+    const answers = !Object.values(now).includes('');
+    if (answers) {
       await consoleWith(settingNames.filter((name) => now[SETTINGS[name].query] !== before[SETTINGS[name].query])
         .map((name) => SETTINGS[name].set(Number(before[SETTINGS[name].query]))));
     }
-    const after = silent ? now : await readSettings();
+    const after = answers ? await readSettings() : now;
+    const unknown = settingNames.filter((name) => !after[SETTINGS[name].query]).map((name) => SETTINGS[name].name);
     const different = settingQueries.filter((query) => after[query] !== before[query]);
-    check('the board has the settings from before', different.length === 0, silent ? 'the board does not answer. Restart it.'
+    check('the board has the settings from before', different.length === 0, unknown.length > 0
+      ? `the board gave no answer for ${unknown.join(', ')}. Restart the board.`
       : different.map((query) => `${query} ${before[query]} -> ${after[query]}`).join(', '));
   } catch (error) {
     check('the board has the settings from before', false, `${advice(error) ?? error} Restart the board.`);
