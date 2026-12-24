@@ -111,6 +111,21 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.release();
   });
 
+  it('INV-015, INV-017: a highest rate below zero is no rate, and the chosen one stays for the next inputs', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 100;
+    link.garble = (reply) => reply.replace(/"current_max_rate_hz":\d+/, '"current_max_rate_hz":-1');
+    await session.choose({ analog: 2, digital: 0 });
+    assert.deepEqual([session.limits, session.limitUnknown, session.requestedHz], [null, true, 100]);
+    link.garble = null;
+    await session.choose({ analog: 1, digital: 0 });
+    await session.start();
+    assert.equal(session.recording!.setup.requestedHz, 100);
+    await session.stop();
+    await session.release();
+  });
+
   it('INV-015: the highest rate is the one that the board gives for exactly these inputs', async () => {
     const { session } = await connect();
     for (const [analog, digital, monitored, paused] of [[0b1111, 0, 5713, 8979], [0b1111, 1, 5713, 8979], [0, 1, 8788, 16000]]) {
