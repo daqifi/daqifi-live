@@ -142,6 +142,7 @@ async function leave(): Promise<void> {
   const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
   session = shown = null;
+  chart.clear();
   render();
   if (text) await ask(text);
   else if (!simulated && phase !== 'closed') toast('The board is disconnected. Other programs can use it now.');

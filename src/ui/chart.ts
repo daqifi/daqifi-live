@@ -96,6 +96,11 @@ export class Chart {
     this.resize();
   }
 
+  /** Lets go of the recording. It can hold hundreds of megabytes. */
+  clear(): void {
+    this.recording = null;
+  }
+
   /** `live`: the strip follows the newest sample, so every pen is on the paper. */
   draw(view: View, live: boolean): void {
     const { context, theme, width, height, plotWidth, recording } = this;
