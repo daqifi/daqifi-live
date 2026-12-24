@@ -9,21 +9,24 @@ The page never writes to the SD card and never deletes from it. It turns SD logg
 
 ## 1. Run the script
 
-Find the port, then run the script with it. On Linux the port is like `/dev/ttyACM0`.
+Open a terminal in the folder of this repository. Find the port, then run the script with it. On Linux the port is like `/dev/ttyACM0`.
 
 ```sh
+npm ci
 ls /dev/cu.usbmodem*
 npm run try-board -- /dev/cu.usbmodem1101
 ```
 
-The script first asks the board if it is busy. If a stream runs or SD logging is on, it stops there and changes nothing.
+The script first asks the board if it is busy. If a stream runs or SD logging is on, it stops there and changes nothing. If SD logging is on and may stay off afterwards, add `--allow-sd-off`.
 Then it connects with the code of the page, makes four recordings of ten seconds, and puts the settings back.
 
-- Each line starts with `PASS` or `FAIL`. All 13 checks must pass.
+- Each check starts with `PASS` or `FAIL`. The last line must say `13 of 13 checks passed.`
+- A line with `STOP` means that the test did not run to its end. The line says what to do.
 - The script prints the average volts of `AI0` to `AI3`. Connect a known voltage to one of them to check the scale.
 - The results go to `bench/results/`. That folder is not committed. The files hold no serial number.
+- If you end the script early, restart the board. It can still stream, with other settings.
 
-If a check fails, keep the two files and stop here. The next part would fail in the same way.
+If a check fails, copy the text from the terminal, keep the files and stop here. The next part would fail in the same way.
 
 ## 2. Try the page
 
@@ -33,16 +36,16 @@ Run `npm start` and open `http://localhost:4173` in Chrome.
 | --- | --- |
 | 1. Select **Connect a board**, then close the prompt. | Nothing changes, and no error shows. |
 | 2. Select **Connect a board** and choose the Nyquist. | The top line shows `Nyquist 1`, the firmware version and six characters of the serial number. |
-| 3. Choose `AI0` and `DIO0`, 1,000 Hz, and select **Start**. | Two strips move within one second. |
+| 3. Choose only `AI0` and `DIO0`, and 1,000 Hz. The board can have other inputs on, so clear them. Select **Start**. | Two strips move within one second. |
 | 4. Touch the `AI0` input with a wire that is connected to 3.3 V. | The strip goes to about 3.3 V. |
 | 5. Connect `DIO0` to 3.3 V and then to ground. | The line goes to `High` and then to `Low`. Write down what it shows with nothing connected. |
 | 6. Select **Stop**. | `Lost` shows `None`. |
-| 7. Select **Start** again. | The page asks before it replaces the recording. |
+| 7. Select **Start** again. | The page asks first. Select **Replace the recording**. |
 | 8. Pull the USB cable while the recording runs. | The recording ends and stays on the screen. The page says that the board was unplugged. |
-| 9. Select **Save CSV** and open the file. | The last row has the time that the page showed. |
-| 10. Plug the cable in and select **Connect again**. | The board connects. The old recording stays until the next start. |
-| 11. Start a recording, close the lid for one minute and open it. | The page shows a lost connection or a gap. It never joins the two parts. |
-| 12. Select **Disconnect**, then connect with the DAQiFi app. | The app connects as before. |
+| 9. Select **Save CSV** and open the file. | The first column of the last row is the length in seconds. `65.512000` in the file is `1:05` on the page. |
+| 10. Plug the cable in, and wait some seconds. Select **Connect again** and choose the board. | The board connects. The old recording stays until the next start. |
+| 11. Choose `AI0` and 1,000 Hz again. Start a recording, close the lid for one minute and open it. | The page shows a lost connection or a gap. It never joins the two parts. |
+| 12. If the page shows **Connect again**, connect the board again. Select **Disconnect**, then **Disconnect and discard**. Connect with the DAQiFi app. | The app connects as before. |
 
 Do not try a recording to the SD card as a part of this. It needs a card whose content nobody needs.
 

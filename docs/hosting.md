@@ -50,7 +50,7 @@ These are questions for the owner. The [list of the first tests](try-a-board.md)
 
 1. Choose the Cloudflare account that has `daqifi.com`. Make no new one.
 2. Check out the commit to release, with a clean folder. Run `npm ci`, `npm run check`, `npm test` and `npm run test:browser`.
-3. Run `npm run build`, then `npx wrangler@4 deploy --dry-run`. It shows the files and changes nothing.
+3. Run `npm run build`, then `npx wrangler@4 deploy --dry-run`. It must say `Read 3 files`, and it changes nothing. Ignore the advice to install `cf`.
 4. Run `npx wrangler@4 deploy`. It asks you to sign in. The page is now stored at Cloudflare, but it has no address, because `wrangler.jsonc` gives it none.
 5. In the Cloudflare dashboard, open the Worker and add the custom domain `live.daqifi.com`. **This step makes the page public.**
 6. Run `npm run check-host -- https://live.daqifi.com/`. Each line must say `PASS`.
@@ -66,4 +66,4 @@ Do this by hand at first. A release from GitHub needs a Cloudflare token in this
 
 ## If a release is bad
 
-Run `npx wrangler@4 rollback`, then step 6 with the older commit checked out. To take the page off the internet, remove the custom domain in the dashboard.
+Run `npx wrangler@4 rollback`. Check out the older commit, run `npm ci` and `npm run build`, and do step 6. The check compares with the build on your computer. To take the page off the internet, remove the custom domain in the dashboard.
