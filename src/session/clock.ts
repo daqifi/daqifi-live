@@ -12,9 +12,13 @@ export class SampleClock {
   /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
   private static readonly LATE = 25e-6;
   private static readonly MINUTE = 60_000;
-  /** Samples arrive in lumps, but not this many milliseconds apart. */
-  private static readonly STEADY = 500;
-  private static readonly SOON = 3000;
+  /**
+   * In milliseconds: samples that keep pace within STEADY for as long as SOON were not waiting. A clock that is
+   * then ahead by more than AHEAD was set.
+   */
+  private static readonly STEADY = 200;
+  private static readonly SOON = 500;
+  private static readonly AHEAD = 3000;
   /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
   private static readonly WRAPS = 150;
   private readonly tickHz: number;
@@ -111,7 +115,7 @@ export class SampleClock {
     if (Math.abs(origin - this.level) > SampleClock.STEADY) {
       this.level = origin;
       this.levelSince = now;
-    } else if (now - this.levelSince > SampleClock.SOON && origin - Math.min(this.origin, this.originBefore) > SampleClock.SOON) {
+    } else if (now - this.levelSince > SampleClock.SOON && origin - Math.min(this.origin, this.originBefore) > SampleClock.AHEAD) {
       // Samples that waited arrive faster than they were taken. These keep pace, so somebody has set the clock forward.
       this.origin = this.originBefore = Infinity;
       this.originSince = now;
