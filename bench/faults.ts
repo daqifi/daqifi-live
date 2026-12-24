@@ -38,7 +38,7 @@ async function visit(seed: number): Promise<{ faults: string[]; end: string; log
   else Object.assign(state, { mask: state.mask || 1, power: 1, sdLogging: false }); // a board cannot stream without these
   let link = new TestLink(state);
   const { board } = link;
-  const before = board.settings;
+  const before = { ...board.settings, target: 0 };
   const faults: string[] = [];
   const log: string[] = [`seed ${seed} ${JSON.stringify(state)}`];
   const latencyMs = pick(0, 0, 1, 5, 30);
