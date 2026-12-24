@@ -464,7 +464,7 @@ test('the page', { concurrency }, async (t) => {
     assert.match(text, /^time_s,AI0 \(V\),AI2 \(V\)\r\n/);
     // The browser does not say if a download was completed, so the page asks.
     await page.click('#leave');
-    assert.equal((await dialog(page)).title, 'This recording is not saved');
+    assert.equal((await dialog(page)).title, 'Is the file complete?');
     await answer(page, 'Disconnect and discard');
     await page.waitForSelector('#welcome:visible');
     assert.equal(await page.locator('#board').isVisible(), false);
@@ -479,15 +479,15 @@ test('the page', { concurrency }, async (t) => {
     await recorded(page, 50);
     // While it runs, too.
     await page.click('#leave');
-    assert.deepEqual((await dialog(page)).answers, ['Keep the recording', 'Disconnect and discard']);
+    assert.deepEqual((await dialog(page)).answers, ['Go back', 'Disconnect and discard']);
     await page.keyboard.press('Escape');
     const count = await samples(page);
     await recorded(page, count + 50);
     await stop(page);
     const kept = await samples(page);
     await page.click('#run');
-    assert.deepEqual((await dialog(page)).answers, ['Keep the recording', 'Replace the recording']);
-    await answer(page, 'Keep the recording');
+    assert.deepEqual((await dialog(page)).answers, ['Go back', 'Replace the recording']);
+    await answer(page, 'Go back');
     assert.equal(await samples(page), kept);
     const asked = page.waitForEvent('dialog');
     await page.close({ runBeforeUnload: true });
@@ -527,6 +527,11 @@ test('the page', { concurrency }, async (t) => {
   void t.test('INV-045, INV-046, INV-047: the cable comes loose', async (t) => {
     const page = await openWithBoard(t);
     await connect(page);
+    await page.click('#analog .pin:nth-child(3)');
+    await page.click('#digital .pin:nth-child(2)');
+    await highestRate(page, /Hz/);
+    const chosen = [await checked(page, 'analog'), await checked(page, 'digital')];
+    assert.deepEqual(chosen, [2, 1]);
     await page.click('#run');
     await recorded(page, 50);
     await onBoard(page, (port) => port.unplug());
@@ -534,16 +539,19 @@ test('the page', { concurrency }, async (t) => {
     const kept = await samples(page);
     assert.ok(kept >= 50);
     assert.equal(await page.locator('#board-name').innerText(), 'No board connected');
+    assert.equal(await note(page), 'Plug the board in, then select Connect again.');
     assert.equal(await page.locator('body').innerText().then((text) => text.split('unplugged').length - 1), 1);
     assert.match((await facts(page)).Lost, /no count from the board/);
     assert.equal(await page.locator('#save').isEnabled(), true);
     await page.click('#again');
     await page.waitForSelector('#run:visible');
     assert.equal(await samples(page), kept, 'the old recording stays until the next one');
+    await highestRate(page, /Hz/);
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], chosen, 'the inputs are the ones from before');
     assert.equal(await page.locator('#board-name').innerText(), 'Nyquist 1');
     await highestRate(page, /Hz/);
     await page.click('#run');
-    await answer(page, 'Keep the recording');
+    await answer(page, 'Go back');
     assert.equal(await samples(page), kept);
     // Nothing of it is left after the person lets it go.
     await page.click('#leave');
@@ -582,6 +590,19 @@ test('the page', { concurrency }, async (t) => {
     assert.match(await page.locator('#toast').innerText(), /refused SYSTem:STReam:FORmat 0/);
     await answer(page, 'Close');
     await page.waitForSelector('#connect:enabled');
+  });
+
+  void t.test('INV-012: a stream that does not stop is not asked about for ever', async (t) => {
+    const page = await openWithBoard(t, { stream: 'wifi' });
+    await onBoard(page, ({ board }) => {
+      const receive = board.receive.bind(board);
+      board.receive = (bytes) => void (new TextDecoder().decode(bytes).includes('StopStreamData') || receive(bytes));
+    });
+    await page.click('#connect');
+    await answer(page, 'Stop the stream and connect');
+    await page.waitForSelector('#toast:visible', { timeout: 30_000 });
+    assert.match(await page.locator('#toast').innerText(), /did not stop its stream\. Unplug it/);
+    assert.equal(await page.locator('#dialog[open]').count(), 0);
   });
 
   void t.test('INV-009, INV-012: a stream over WiFi stops only with permission', async (t) => {
@@ -672,7 +693,7 @@ test('the page', { concurrency }, async (t) => {
     const page = await openDemo(t);
     await recorded(page, 100);
     for (const [role, name] of [
-      ['button', 'Stop'], ['button', 'Save CSV'], ['button', 'Leave demo'], ['combobox', 'Rate'], ['radiogroup', 'Window'], ['radiogroup', 'Volts'],
+      ['button', 'Stop'], ['button', 'Save CSV'], ['button', 'Leave demo'], ['combobox', 'Rate'], ['radiogroup', 'Time shown'], ['radiogroup', 'Volts'],
       ['radio', '10 s'], ['radio', 'Fit'], ['checkbox', 'AI0'], ['checkbox', 'DIO15'], ['button', 'All analog inputs'], ['button', 'No digital inputs'],
       ['group', 'Inputs'], ['toolbar', 'Recording'], ['application', /^Signals\. The left and right arrow keys/],
     ] as const) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `${role} ${name}`);

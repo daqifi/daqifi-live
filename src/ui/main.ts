@@ -107,13 +107,15 @@ async function connect(): Promise<void> {
         if (!(error instanceof RefusalError && error.canStop)) throw error;
         connecting = false;
         render();
+        // The person has allowed the stop, and the stream still runs. The same question again would not help.
+        if (allowStopOf && (error.reason === allowStopOf || error.reason === 'stream in progress')) throw new TransportError('The board did not stop its stream. Unplug it and plug it in again, then connect again.');
         if (!(await ask(refusalText(error)))) return;
         allowStopOf = error.reason;
         continue;
       }
-      if (session) next.continue(session);
+      const chosen = session !== null && next.continue(session) ? session.choice : { analog: next.analogFound };
       session = next;
-      return choose({ analog: next.analogFound });
+      return choose(chosen);
     }
   } catch (error) {
     connecting = false;
@@ -137,10 +139,12 @@ async function start(): Promise<void> {
 
 async function leave(): Promise<void> {
   if (!(await mayDiscard(session!.phase === 'closed' ? 'Discard the recording' : 'Disconnect and discard'))) return;
+  const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
   session = shown = null;
   render();
   if (text) await ask(text);
+  else if (!simulated && phase !== 'closed') toast('The board is disconnected. Other programs can use it now.');
 }
 
 /** Shows a question. Resolves to true for the second answer, which is the one that changes something. */

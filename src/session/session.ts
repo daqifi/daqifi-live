@@ -253,9 +253,9 @@ export class Session {
     return this.found.get('analog') ?? 0;
   }
 
-  /** The same board again after a lost connection: what the page did to it before still counts. */
-  continue(earlier: Session): void {
-    if (earlier.board.serial !== this.board.serial) return;
+  /** After a lost connection: if this is the same board, what the page did to it before still counts. */
+  continue(earlier: Session): boolean {
+    if (earlier.board.serial !== this.board.serial) return false;
     if (earlier.sdLogging === 'turned off') this.sdLogging = 'turned off';
     // A board on a battery keeps what the page wrote. After a restart, it has settings of its own again.
     for (const [setting, value] of earlier.written) {
@@ -263,6 +263,8 @@ export class Session {
       this.found.set(setting, earlier.found.get(setting)!);
       if (!this.written.has(setting)) this.written.set(setting, value);
     }
+    this.requestedHz = earlier.requestedHz;
+    return true;
   }
 
   /** Lets go of the board, with the settings that it had before. */
