@@ -432,7 +432,7 @@ export class Session {
   private async readHighestRate({ orZero = false } = {}): Promise<number | null> {
     try {
       const hz: unknown = JSON.parse(await this.ask(Scpi.capabilities, (line) => line.startsWith('{'))).streaming?.current_max_rate_hz;
-      if (typeof hz !== 'number' || (hz === 0 && !orZero)) return null;
+      if (typeof hz !== 'number' || !(hz > 0 || (hz === 0 && orZero))) return null;
       return hz === 5860 ? 5859 : hz; // at 5,860 Hz, the time stamps of the board fit two different gaps
     } catch (error) {
       if (error instanceof TransportError || error instanceof SyntaxError) return null;

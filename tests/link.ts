@@ -102,7 +102,7 @@ export class TestLink implements Transport {
       this.bytesToLose -= lost;
       const text = this.garble && new TextDecoder().decode(chunk);
       // Only the reply with the counts is text for sure. Samples stay as they are.
-      const rest = text?.includes('Samples=') ? new TextEncoder().encode(this.garble!(text)) : chunk.subarray(lost);
+      const rest = text?.match(/Samples=|current_max_rate_hz/) ? new TextEncoder().encode(this.garble!(text)) : chunk.subarray(lost);
       if (rest.length > 0) this.events?.onData(rest);
     }
   }
