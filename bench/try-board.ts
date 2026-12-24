@@ -1,7 +1,8 @@
 // Tries the code of this page on a real Nyquist 1, without a browser. See docs/try-a-board.md.
+//   npm run try-board                        lists the ports and opens none
 //   npm run try-board -- /dev/cu.usbmodem1101 [--seconds 10] [--allow-sd-off]
 // It stops before it changes anything if the board is busy. It never writes to the SD card or deletes from it.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { findStreamAnswer, Scpi, STREAM_QUESTION } from '../src/protocol/scpi.ts';
 import type { Choice } from '../src/session/inputs.ts';
@@ -17,8 +18,11 @@ const { values: options, positionals: [path] } = parseArgs({
   options: { seconds: { type: 'string', default: '10' }, 'allow-sd-off': { type: 'boolean', default: false } },
 });
 if (!path) {
-  console.error('Give the serial port of the board. To find it on a Mac: ls /dev/cu.usbmodem*');
-  process.exit(2);
+  // It opens none by itself: another device can have such a name too.
+  const ports = readdirSync('/dev').filter((name) => /^(cu\.usbmodem|ttyACM)/.test(name));
+  console.log(ports.length === 0 ? 'There is no board. Check the cable, wait ten seconds and run this again.'
+    : `Run the line of your board:\n${ports.map((name) => `npm run try-board -- /dev/${name}`).join('\n')}`);
+  process.exit(ports.length === 0 ? 1 : 0);
 }
 const seconds = Number(options.seconds);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

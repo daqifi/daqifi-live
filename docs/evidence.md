@@ -7,13 +7,14 @@ These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recordin
 | Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
 | --- | --- | --- | --- | --- | --- |
 | 0 | 10 s | no | 60 | 8% | 0 |
-| 16 | 10 s | no | 60 | 10% | 0 |
-| 16 | 10 s | 4 times | 60 | 34% | 0 |
-| 16 | 1 s | 4 times | 60 | 38% | 0 |
-| 16 | 10 s | 6 times | 60 | 50% | 0 |
+| 16 | 10 s | no | 60 | 8% | 0 |
+| 16 | 10 s | 4 times | 60 | 35% | 0 |
+| 16 | 1 s | 4 times | 60 | 42% | 0 |
+| 16 | 10 s | 6 times | 60 | 59% | 0 |
 
-- One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB. The whole page took 53 MB at the start and 480 MB after 15 minutes. It does not grow after the end.
-- That recording was saved as a file of 881 MB in 11 seconds, with 5,648,384 rows. The page stopped for up to 0.5 seconds during the save. After a change, a file of 623 MB stopped it for 0.03 seconds. Repeat the run with `npm run measure -- soak 30`.
+- One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 6 seconds, with 5,640,192 samples and no loss. The samples took 256 MB. The whole page took 55 MB at the start, 483 MB after 15 minutes and 560 MB after the end.
+- That recording was saved as a file of 880 MB in 10 seconds, with 5,640,192 rows. The page stopped for up to 0.07 seconds during the save. Repeat the run with `npm run measure -- soak 30`.
+- Other programs used a part of the computer during these runs. The load was between 9 and 12, on 12 processor cores.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
 - A person can do a whole visit with the keyboard. A test does that, from the connection to the saved file and the release.
 - Text has a contrast of at least 4.5 to 1 and marks have at least 3 to 1, in the light and the dark colours. A test calculates it from the style.
