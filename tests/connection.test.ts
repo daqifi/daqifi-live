@@ -420,6 +420,65 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     await refused(session, 'no answer');
   });
 
+  /** What another program sends to the board, over WiFi for example. The page sees nothing of it. */
+  const another = (board: SimulatedBoard, ...lines: string[]): void => {
+    for (const line of lines) board.receive(new TextEncoder().encode(`${line}\r\n`));
+    board.read(4096);
+  };
+  const TO_CARD = ['SYSTem:STORage:SD:ENAble 1', 'SYSTem:STReam:INTerface 2', 'SYSTem:StartStreamData 100'];
+  const TO_WIFI = ['SYSTem:STReam:INTerface 1', 'SYSTem:StartStreamData 100'];
+
+  it('INV-009: a stream that another program started after the page connected goes on', async () => {
+    for (const lines of [TO_CARD, TO_WIFI]) {
+      const { session, board, link } = await connect({ mask: 1 });
+      await session.choose({ analog: 1, digital: 0 });
+      another(board, ...lines);
+      const settings = structuredClone(board.settings);
+      await assert.rejects(session.start(), /Another program started a stream/);
+      assert.deepEqual([board.streaming, stops(link), session.phase, session.recording], [true, 0, 'idle', null], lines[0]);
+      assert.deepEqual(board.settings, settings);
+      await session.release();
+      assert.deepEqual([board.streaming, stops(link)], [true, 0]);
+    }
+  });
+
+  it('INV-009: the same if that stream starts right before the one of the page', async () => {
+    const { session, board, link } = await connect({ mask: 1 });
+    await session.choose({ analog: 1, digital: 0 });
+    const { receive } = board;
+    board.receive = (chunk) => {
+      if (new TextDecoder().decode(chunk).startsWith('SYSTem:StartStreamData')) {
+        board.receive = receive;
+        another(board, ...TO_CARD);
+      }
+      receive.call(board, chunk);
+    };
+    await assert.rejects(session.start(), /Another program started a stream/);
+    assert.deepEqual([board.streaming, stops(link), session.recording], [true, 0, null]);
+    await session.release();
+    assert.equal(board.streaming, true);
+  });
+
+  it('INV-008: SD logging that another program turned on is off again before the start, and the page says so', async () => {
+    const { session, board } = await connect({ mask: 1 });
+    await session.choose({ analog: 1, digital: 0 });
+    another(board, TO_CARD[0], TO_CARD[1]);
+    await session.start();
+    assert.deepEqual([board.streaming, board.sdLogging, board.target], [true, false, 0]);
+    await session.stop();
+    assert.equal((await session.release()).sdLoggingTurnedOff, true);
+  });
+
+  it('INV-014: a start records the inputs that the page names, also if another program changed them', async () => {
+    const { session, board } = await connect({ mask: 1 });
+    await session.choose({ analog: 1, digital: 0 });
+    another(board, 'ENAble:VOLTage:DC 2', 'DIO:PORt:ENAble 1');
+    await session.start();
+    assert.deepEqual([board.mask, board.digitalPort], [1, false]);
+    await session.stop();
+    await session.release();
+  });
+
   it('INV-054: a cable that comes loose while the page connects does not hide that SD logging is off', async () => {
     const { session, link, board } = prepare({ sdLogging: true });
     link.latencyMs = 20;
