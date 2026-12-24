@@ -71,7 +71,9 @@ export class Chart {
     this.axisContext = axis.getContext('2d', { alpha: false })!;
     const observer = new ResizeObserver(() => this.resize());
     for (const element of [scroller, plot, axis]) observer.observe(element);
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.readTheme());
+    for (const query of ['(prefers-color-scheme: dark)', '(forced-colors: active)']) {
+      matchMedia(query).addEventListener('change', () => this.readTheme());
+    }
     this.readTheme();
   }
 
@@ -480,6 +482,7 @@ export class Chart {
   private readTheme(): void {
     // A canvas does not know light-dark(), so the browser resolves each colour on an element first.
     const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.setProperty('forced-color-adjust', 'none'); // or each colour would be the same one
     const read = (name: string): string => {
       probe.style.color = `var(${name})`;
       return getComputedStyle(probe).color;
