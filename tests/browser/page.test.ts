@@ -58,7 +58,9 @@ const note = (page: Page): Promise<string> => page.locator('#note').innerText();
 const highestRate = (page: Page, text: string): Promise<unknown> =>
   page.waitForFunction((want) => document.querySelector('#rate option:last-child')?.textContent === want, text);
 
-test('the page', { concurrency: process.env.CI ? 2 : 4 }, async (t) => {
+// In Firefox a page that opens can take the keyboard focus from another one.
+const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
+test('the page', { concurrency }, async (t) => {
   void t.test('INV-001, INV-002, INV-003, INV-004, INV-040, INV-041: the demo needs no board, no Web Serial and no network', async (t) => {
     const page = await open(t, { init: 'delete Navigator.prototype.serial;' });
     const requests: string[] = [];

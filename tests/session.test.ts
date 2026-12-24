@@ -483,7 +483,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.choose({ analog: 1, digital: 0 });
     session.requestedHz = 1000;
     await session.start();
-    await sleep(100);
+    while (session.recording!.samples <= 50) await sleep(20);
     link.cut('The board was unplugged.');
     assert.deepEqual(closed, ['The board was unplugged.']);
     assert.equal(session.recording!.endReason, 'The board was unplugged.');
