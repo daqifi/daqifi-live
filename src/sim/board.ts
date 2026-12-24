@@ -76,6 +76,10 @@ export interface BoardState {
   /** 0 = standby, 1 = on. */
   power?: number;
   format?: number;
+  /** How long it takes to come out of standby. The firmware looks once a second, and then needs 0.2 s. */
+  powerUpMs?: number;
+  /** Firmware before 3.8.0 reads its counter for each sample, a little late each time. Up to this many ticks here. */
+  stampJitterTicks?: number;
   mask?: number;
   digitalPort?: boolean;
   /** False for firmware before 3.5.0, which has no capability report and no query for SD logging. */
@@ -114,6 +118,7 @@ export class SimulatedBoard {
   power: number;
   format: number;
   target: number;
+  private powerUpAt = Infinity;
   /** Set to refuse to turn SD logging off, as a board does while its card is busy. */
   cardBusy = false;
   private rate = 0;
@@ -198,6 +203,10 @@ export class SimulatedBoard {
   /** Moves the board's clock on: takes every sample that is due and encodes what fits. */
   run(nowMs: number): void {
     this.now = nowMs;
+    if (nowMs >= this.powerUpAt) {
+      this.power = 1;
+      this.powerUpAt = Infinity;
+    }
     if (this.state.stream && this.startedAt === 0) this.start(100);
     if (!this.streaming) return;
     const due = Math.floor(((nowMs - this.startedAt) / 1000) * (TIMESTAMP_HZ / this.periodTicks));
@@ -234,6 +243,8 @@ export class SimulatedBoard {
 
   private trigger(): void {
     const n = this.emitted++;
+    // The inputs that share an ADC have no value yet at the first tick, and the firmware then sends nothing.
+    if (n === 0 && this.enabled.some((i) => !DEDICATED.has(i))) return;
     if (this.poolUsed === POOL_SAMPLES) {
       this.stats.dropped++;
       return;
@@ -254,7 +265,8 @@ export class SimulatedBoard {
       this.stats.digitalDropped++;
     }
     // The firmware never sends 0, which protobuf would leave out.
-    this.poolTicks[slot] = Math.max(1, (this.baseTicks + n * this.periodTicks) % 2 ** 32);
+    const late = Math.floor(Math.random() * ((this.state.stampJitterTicks ?? 0) + 1));
+    this.poolTicks[slot] = Math.max(1, (this.baseTicks + n * this.periodTicks + late) % 2 ** 32);
     this.poolUsed++;
     this.stats.streamed++;
     this.encode();
@@ -318,7 +330,14 @@ export class SimulatedBoard {
       run: ([value]) => { this.echo = integer(value, -1, 1); },
     },
     { pattern: 'SYSTem:ECHO?', whileStreaming: true, run: () => `${this.echo}` },
-    { pattern: 'SYSTem:POWer:STATe', run: ([value]) => { this.power = integer(value, 0, 2); } },
+    {
+      pattern: 'SYSTem:POWer:STATe',
+      run: ([value]) => {
+        const wanted = integer(value, 0, 2);
+        if (wanted > 0 && this.power === 0) this.powerUpAt = this.now + (this.state.powerUpMs ?? 1200);
+        else this.power = wanted;
+      },
+    },
     { pattern: 'SYSTem:POWer:STATe?', whileStreaming: true, run: () => `${this.power}` },
     { pattern: 'SYSTem:STReam:FORmat', run: ([value]) => { this.format = integer(value, 0, 3); } },
     { pattern: 'SYSTem:STReam:FORmat?', whileStreaming: true, run: () => `${this.format}` },

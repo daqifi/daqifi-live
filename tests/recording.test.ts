@@ -55,6 +55,16 @@ test('INV-024: a computer that slept for ten minutes leaves a gap of ten minutes
   assert.deepEqual([recording.samples, recording.missing, recording.damaged, recording.store.latest], [7, 599_997, 0, 600.003]);
 });
 
+test('INV-023, INV-056: a stamp of 0, which the board sends as 1, moves neither the rate nor the raster', () => {
+  const clock = new SampleClock(HZ, 1000);
+  const stamps = [-3, -2, -1, 0, 1, 2, 13, 14, 15].map((n) => (n * PERIOD) >>> 0 || 1);
+  for (const [i, ticks] of stamps.entries()) {
+    assert.ok(clock.accepts(ticks, i), String(i));
+    clock.next(ticks, i);
+  }
+  assert.deepEqual([clock.rate, clock.missing], [1000, 10]);
+});
+
 test('INV-023: missing samples are counted from the time stamps and not filled', () => {
   const recording = new Recording(setup());
   feed(recording, ...[0, 1, 2, 6, 7].map((n) => message(n, [n], 1)));

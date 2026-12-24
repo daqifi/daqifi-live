@@ -1,7 +1,7 @@
 import { MISSING, SampleStore } from '../data/store.ts';
 import type { Sample } from '../protocol/frames.ts';
 import { SampleClock } from './clock.ts';
-import { INPUT_COUNT } from './inputs.ts';
+import { INPUT_COUNT, stampsExactly } from './inputs.ts';
 
 export interface AnalogInput {
   name: string;
@@ -62,7 +62,7 @@ export class Recording {
     this.setup = setup;
     this.lines = setup.digital.reduce((mask, { channel }) => mask | (1 << channel), 0);
     this.store = new SampleStore(setup.analog.length, this.lines, setup.limitBytes);
-    this.clock = new SampleClock(setup.timestampHz, setup.requestedHz);
+    this.clock = new SampleClock(setup.timestampHz, setup.requestedHz, stampsExactly(setup.firmware));
   }
 
   get samples(): number {

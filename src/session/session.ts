@@ -31,6 +31,7 @@ export class UnsavedRecordingError extends Error {
 }
 
 const REPLY_MS = 2000;
+/** Behind the first two periods: the board has no values yet at the end of the first one. */
 const FIRST_SAMPLE_MS = 2000;
 const LINE_REPLY_MS = 500;
 const STOP_MS = 3000;
@@ -38,6 +39,8 @@ const ANSWER_MS = 500;
 /** A stop first lets the board close the file on its SD card. */
 const STOP_OTHER_MS = 10_000;
 const POWER_MS = 12_000;
+const SD_CLOSE_MS = 10_000;
+const RETRY_MS = 500;
 const QUIET_MS = 100;
 const QUIET_WAITS = 4;
 
@@ -156,7 +159,7 @@ export class Session {
       : state.sdLogging === false && state.target === 0 ? null
       : state.sdLogging === null ? 'stream in progress' : 'recording to SD card';
     if (reason !== null && reason !== allowed) throw new RefusalError(reason);
-    await this.send(Scpi.stop);
+    await this.send(Scpi.stop, STOP_OTHER_MS);
     if ((await this.askForStream(STOP_OTHER_MS, (now) => !now.streaming)) === null) throw new RefusalError('stream in progress');
   }
 
@@ -196,19 +199,32 @@ export class Session {
     await this.write('echo', -1);
     if (sdLoggingFound) this.sdLogging = 'not confirmed';
     // With SD logging on, the firmware would write each stream over the last recording on the card.
-    await this.command(Scpi.sdLoggingOff).catch(() => {}); // the state tells, and the error is out of the queue
-    if ((await this.ask(Scpi.sdLoggingState, isNumber)) !== '0') {
+    // The board refuses while it still closes a file. The state tells, and the error is out of the queue.
+    if (!(await this.retry(SD_CLOSE_MS, async () => {
+      await this.command(Scpi.sdLoggingOff).catch(() => {});
+      return (await this.ask(Scpi.sdLoggingState, isNumber)) === '0';
+    }))) {
       this.sdLogging = 'still on';
       throw new RefusalError('SD logging still on');
     }
     if (sdLoggingFound) this.sdLogging = 'turned off';
     if (this.found.get('power') === 0) {
       await this.write('power', 1);
-      const limit = performance.now() + REPLY_MS;
-      while ((await this.ask(Scpi.powerState, isNumber)) === '0' && performance.now() < limit) await this.untilQuiet(QUIET_MS);
+      if (!(await this.retry(POWER_MS, async () => (await this.ask(Scpi.powerState, isNumber)) !== '0'))) {
+        throw new TransportError('The board did not switch on. Unplug it, plug it in again and connect again.');
+      }
     }
     await this.confirm('format', 0);
     await this.confirm('target', 0);
+  }
+
+  /** Tries until it worked, with a pause between two tries. False = it did not work in this time. */
+  private async retry(limitMs: number, attempt: () => Promise<boolean>): Promise<boolean> {
+    for (const limit = performance.now() + limitMs; ;) {
+      if (await attempt()) return true;
+      if (performance.now() >= limit) return false;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    }
   }
 
   /** The inputs that the board had when the page found it. */
@@ -320,7 +336,8 @@ export class Session {
   private async readLimits({ analog, digital }: Choice): Promise<Limits | null> {
     this.limitUnknown = false;
     await this.confirm('analog', analog);
-    if (availableMask(this.available.digital) !== 0) await this.confirm('digital', digital !== 0 ? 1 : 0);
+    // With a port that another program left on, the board would send and count digital readings that nobody chose.
+    if (availableMask(this.available.digital) !== 0 || this.found.get('digital') !== 0) await this.confirm('digital', digital !== 0 ? 1 : 0);
     if (analog === 0 && digital === 0) return null;
     await this.write('monitoring', 0);
     const paused = await this.readHighestRate();
@@ -417,7 +434,7 @@ export class Session {
     this.reading = 'samples';
     // Only a sample proves the start. A transport can report late that the board took the command, or never.
     void this.trySend(Scpi.start(this.requestedHz));
-    if (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS)) return;
+    if (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS + 2000 / this.requestedHz)) return;
     if (this.isClosed()) throw new TransportError(LOST);
     // No sample: the board refused, and its error queue says why.
     this.target = null;
@@ -564,10 +581,10 @@ export class Session {
   }
 
   /** A board that has stopped reading would keep the page waiting for ever. */
-  private async send(command: string): Promise<void> {
+  private async send(command: string, limitMs = REPLY_MS): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new TransportError(`The board did not take ${command}.`)), REPLY_MS);
+      timer = setTimeout(() => reject(new TransportError(`The board did not take ${command}.`)), limitMs);
     });
     try {
       await Promise.race([this.transport.write(this.encoder.encode(`${command}\r\n`)), late]);
@@ -598,7 +615,7 @@ export class Session {
 
   /** Sends a command that has no reply, and asks the error queue whether the board took it. */
   private async command(command: string, limitMs = REPLY_MS): Promise<void> {
-    await this.send(command);
+    await this.send(command, limitMs);
     const verdict = scpiError(await this.ask(Scpi.nextError, isError, limitMs))!;
     if (verdict.code !== 0) throw new TransportError(`The board refused ${command}: ${verdict.text} (${verdict.code}).`);
   }

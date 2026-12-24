@@ -33,6 +33,17 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 - `tests/fixtures/capabilities-3.7.2.json` is the capability report of a Nyquist 1 with firmware 3.7.2. It comes from the tests of Daqifi.Core. The serial number is replaced by zeros.
 - The samples in the tests are made by this repository. Nobody has kept the bytes of a real stream. The script in [Try a real board](try-a-board.md) keeps them.
 
+## The simulated board against the firmware source
+
+On 2026-12-24, every command that the page sends was compared with the source of firmware 3.10.0. The simulated board now does these things too:
+
+- With an input that shares an ADC, the board sends nothing at the first tick. The first sample comes after two periods. At 1 Hz that is two seconds.
+- A board in standby accepts the command to switch on at once. It needs about 1.2 seconds, and up to 5 seconds more if the charger is not ready.
+- The board refuses to turn SD logging off while it still closes a file. The firmware source mentions waits of more than 100 seconds. The page tries for 10 seconds.
+- Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds.
+
+One difference stays. A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that. The page then puts WiFi back at the release, and another program that starts a USB stream without setting the target gets no samples. The board gives no sign that tells the two cases apart.
+
 ## The proof of concept
 
 A proof of concept ran on 2026-12-23. It is evidence for the [slice specifications](../model/slices/). The demo reuses parts of its code.

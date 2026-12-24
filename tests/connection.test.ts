@@ -148,6 +148,34 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     assert.deepEqual([board.sdLogging, board.echo, board.format, link.closed], [false, -1, 1, true]);
   });
 
+  it('INV-008: a card that is still closing its file gets time for that', async () => {
+    const { session, board } = prepare({ stream: 'sd', sdLogging: true });
+    board.cardBusy = true;
+    setTimeout(() => (board.cardBusy = false), 3000);
+    await session.open({ allowStopOf: 'recording to SD card' });
+    assert.deepEqual([board.sdLogging, session.phase], [false, 'idle']);
+    await session.release();
+  });
+
+  it('a stop that keeps the board busy for some seconds does not end the connection', async () => {
+    const { session, link } = prepare({ stream: 'sd', sdLogging: true });
+    link.slowReport = { commands: /StopStreamData/, ms: 4000 };
+    await session.open({ allowStopOf: 'recording to SD card' });
+    assert.equal(session.phase, 'idle');
+    await session.release();
+  });
+
+  it('a board in standby is switched on first, and one that stays off is no connected board', async () => {
+    const slow = prepare({ power: 0, powerUpMs: 4000 });
+    await slow.session.open();
+    assert.equal(slow.board.power, 1);
+    await slow.session.release();
+    assert.equal(slow.board.power, 0);
+    const off = prepare({ power: 0, powerUpMs: Infinity });
+    await assert.rejects(off.session.open(), /did not switch on/);
+    assert.equal(off.link.closed, true);
+  });
+
   it('INV-054: a card that stays busy was not turned off, and a card that gives no answer can be', async () => {
     const busy = prepare({ sdLogging: true });
     busy.board.cardBusy = true;

@@ -16,11 +16,14 @@ export interface AvailableInputs {
 export const channelsOf = (mask: number): number[] =>
   Array.from({ length: INPUT_COUNT }, (_, i) => i).filter((i) => mask & (1 << i));
 
-/** Only 3.10.0 and later send a digital reading with the sample that it belongs to. */
-export function sendsDigitalInTime(firmware: string): boolean {
+function isAtLeast(firmware: string, wantedMinor: number): boolean {
   const [major = 0, minor = 0] = firmware.split('.').map((part) => Number.parseInt(part, 10) || 0);
-  return major > 3 || (major === 3 && minor >= 10);
+  return major > 3 || (major === 3 && minor >= wantedMinor);
 }
+/** Only 3.10.0 and later send a digital reading with the sample that it belongs to. */
+export const sendsDigitalInTime = (firmware: string): boolean => isAtLeast(firmware, 10);
+/** Before 3.8.0 the board read its counter for each sample, a little late each time. Since then it calculates the stamp. */
+export const stampsExactly = (firmware: string): boolean => isAtLeast(firmware, 8);
 
 export const UNAVAILABLE = {
   firmware: 'needs firmware 3.10.0',

@@ -439,6 +439,38 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.release();
   });
 
+  it('INV-019: at 1 Hz the first sample can take more than two seconds, and the start waits for it', async () => {
+    for (const analog of [0b1, 0b10000]) { // AI0 shares an ADC, and AI4 has its own
+      const { session } = await connect();
+      await session.choose({ analog, digital: 0 });
+      session.requestedHz = 1;
+      await session.start();
+      assert.equal(session.phase, 'recording');
+      await session.release();
+    }
+  });
+
+  it('INV-062: a digital port that another program left on is turned off for a recording without lines', async () => {
+    const { session, board } = await connect({ firmware: '3.9.1', digitalPort: true });
+    await session.choose({ analog: 1, digital: 0 });
+    assert.equal(board.digitalPort, false);
+    await session.release();
+    assert.equal(board.digitalPort, true);
+  });
+
+  it('INV-023: firmware 3.7, whose time stamps are not exact, loses no samples to that', async () => {
+    const { session, board } = await connect({ firmware: '3.7.3', stampJitterTicks: 420 });
+    await session.choose({ analog: 0xf, digital: 0 });
+    session.requestedHz = 1000;
+    await session.start();
+    await sleep(1000);
+    await session.stop();
+    const { samples, missing, damaged, measuredHz } = session.recording!;
+    assert.deepEqual([samples, missing, damaged], [board.takenSamples, 0, 0]);
+    assert.ok(Math.abs(measuredHz! - 1000) < 0.1, String(measuredHz));
+    await session.release();
+  });
+
   it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
     const { session, link } = await connect();
     await session.choose({ analog: 1, digital: 0 });
