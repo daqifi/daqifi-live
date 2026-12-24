@@ -51,7 +51,7 @@ async function connect(page: Page): Promise<void> {
   await page.waitForSelector('#run:visible');
   await highestRate(page, /Hz/);
 }
-type Port = { board: SimulatedBoard; isOpen: boolean; unplug(): void };
+type Port = { board: SimulatedBoard; isOpen: boolean; stuck: boolean; unplug(): void };
 const onBoard = <T>(page: Page, read: (port: Port) => T): Promise<T> =>
   page.evaluate(`(${read.toString()})(window.port)`) as Promise<T>;
 const dialog = async (page: Page): Promise<{ title: string; answers: string[] }> => {
@@ -460,6 +460,36 @@ test('the page', { concurrency }, async (t) => {
     assert.deepEqual([await page.locator('#ended').isVisible(), await page.locator('#facts div').count()], [false, 0]);
     assert.deepEqual([await page.locator('#plot').isVisible(), await page.locator('#gutter').isVisible()], [false, false]);
     assert.equal(await page.locator('#empty').innerText(), 'Choose the inputs and a rate, then press Start.');
+  });
+
+  void t.test('INV-034, INV-044: a board that hangs at the stop leaves a recording to save, and a port that is free', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 50);
+    await onBoard(page, (port) => { port.stuck = true; });
+    await stop(page);
+    assert.match(await note(page), /can still be streaming/);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    assert.ok(await download.path());
+    await page.click('#leave');
+    await answer(page, 'Disconnect and discard');
+    await page.waitForFunction(() => /earlier settings/.test(document.querySelector('#dialog-text')!.textContent!));
+    assert.equal(await onBoard(page, (port) => port.isOpen), false);
+  });
+
+  void t.test('INV-044, INV-054: a connection that fails half way says what is different on the board', async (t) => {
+    const page = await openWithBoard(t, { sdLogging: true });
+    await onBoard(page, (port) => {
+      const receive = port.board.receive.bind(port.board);
+      port.board.receive = (data) => { if (!new TextDecoder().decode(data).includes('FORmat 0')) receive(data); else port.board.receive(new TextEncoder().encode('BAD\r\n')); };
+    });
+    await page.click('#connect');
+    await dialog(page);
+    assert.match(await page.locator('#dialog-text').innerText(), /SD card was on before\. It is off now/);
+    assert.match(await page.locator('#toast').innerText(), /refused SYSTem:STReam:FORmat 0/);
+    await answer(page, 'Close');
+    await page.waitForSelector('#connect:enabled');
   });
 
   void t.test('INV-012, INV-013: each refusal has its own text, and a closed prompt has none', async (t) => {

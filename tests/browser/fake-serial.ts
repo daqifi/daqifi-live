@@ -12,6 +12,8 @@ class FakePort extends EventTarget implements SerialPortLike {
   readable: ReadableStream<Uint8Array> | null = null;
   writable: WritableStream<Uint8Array> | null = null;
   isOpen = false;
+  /** Set to take nothing more from the page. */
+  stuck = false;
   board: SimulatedBoard;
   readonly setup: Setup;
   private source!: ReadableStreamDefaultController<Uint8Array>;
@@ -27,8 +29,8 @@ class FakePort extends EventTarget implements SerialPortLike {
   async open(): Promise<void> {
     if (this.setup.heldByAnotherProgram) throw new DOMException('Failed to open serial port.', 'NetworkError');
     this.isOpen = true;
-    this.readable = new ReadableStream({ start: (source) => void (this.source = source) });
-    this.writable = new WritableStream({ write: (chunk) => this.board.receive(chunk) });
+    this.readable = new ReadableStream({ start: (source) => void (this.source = source), cancel: () => clearInterval(this.timer) });
+    this.writable = new WritableStream({ write: (chunk) => (this.stuck ? new Promise(() => {}) : this.board.receive(chunk)) });
     this.timer = window.setInterval(() => {
       while (this.board.available > 0) this.source.enqueue(this.board.read(4096));
     }, 5);

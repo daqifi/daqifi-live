@@ -112,9 +112,11 @@ async function connect(): Promise<void> {
       return choose({ analog: next.analogFound });
     }
   } catch (error) {
-    if (!(error instanceof RefusalError)) throw error;
     connecting = false;
-    await ask(refusalText(error));
+    if (error instanceof RefusalError) await ask(refusalText(error));
+    else report(error);
+    const text = error instanceof TransportError && error.release ? releaseText(error.release) : null;
+    if (text) await ask(text);
   } finally {
     connecting = false;
   }

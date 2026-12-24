@@ -139,6 +139,39 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.release();
   });
 
+  it('INV-014: after a change that the board refused or never got, no sample can have the name of another input', async () => {
+    for (const fault of ['refused', 'lost', 'port lost'] as const) {
+      const { session, link, board } = await connect();
+      await session.choose({ analog: 0b1, digital: 0 });
+      const receive = board.receive.bind(board);
+      link.lose = fault === 'lost' ? /DC \d/ : fault === 'port lost' ? /ENAble 1/ : null;
+      if (fault === 'refused') {
+        board.receive = (data) => receive(new TextEncoder().encode(new TextDecoder().decode(data).replace(/DC \d+/, 'DC -1')));
+      }
+      await assert.rejects(session.choose({ analog: 0b10, digital: fault === 'port lost' ? 1 : 0 }), /board/);
+      assert.equal(session.limits, null);
+      await assert.rejects(session.start(), /did not confirm the inputs/);
+      assert.deepEqual([session.recording, board.streaming], [null, false], fault);
+      link.lose = null;
+      board.receive = receive;
+      await session.choose({ analog: 0b10, digital: 0 });
+      await session.start();
+      assert.deepEqual([board.mask, session.recording!.setup.analog[0].name], [0b10, 'AI1']);
+      await session.release();
+    }
+  });
+
+  it('INV-014: a choice made while the board refuses the one before still counts', async () => {
+    const { session, link, board } = await connect();
+    link.latencyMs = 50;
+    link.lose = { test: (command) => command === 'ENAble:VOLTage:DC 2' };
+    const first = session.choose({ analog: 0b10, digital: 0 });
+    await sleep(20);
+    await Promise.all([first, session.choose({ analog: 0b100, digital: 0 })]);
+    assert.deepEqual([board.mask, session.limits !== null], [0b100, true]);
+    await session.release();
+  });
+
   // --- rate and start ---
   it('INV-053: monitoring pauses only for a rate that needs it, INV-036: and is on again after the stop', async () => {
     const { session, board } = await connect();
@@ -372,6 +405,33 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       assert.deepEqual([session.mayStillStream, recording.nothingLost, lossText(recording)], [false, false, text]);
       await session.release();
     }
+  });
+
+  it('INV-034: a board that takes nothing more at the stop does not lock the recording', async () => {
+    for (const [stuck, mayStillStream] of [[/STATS/, false], [/StopStreamData/, true], [true, true]] as const) {
+      const { session, link, board } = await connect();
+      await session.choose({ analog: 1, digital: 0 });
+      await session.start();
+      while (session.recording!.samples < 5) await sleep(10);
+      link.stuck = stuck;
+      await session.stop();
+      const { samples, ended, boardDropped, nothingLost } = session.recording!;
+      assert.ok(samples >= 5);
+      assert.deepEqual([ended, boardDropped, nothingLost, session.phase, session.mayStillStream], [true, null, false, 'idle', mayStillStream]);
+      assert.equal(board.streaming, mayStillStream);
+      const { notRestored } = await session.release();
+      assert.equal(notRestored.includes('the stream, which can still run'), mayStillStream);
+    }
+  });
+
+  it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    link.stuck = /StartStreamData|StopStreamData/;
+    await assert.rejects(session.start(), /did not confirm the stop/);
+    assert.deepEqual([session.recording, session.phase, session.mayStillStream], [null, 'idle', true]);
+    await session.stop();
+    await session.release();
   });
 
   it('INV-032: a count that arrives damaged, or not at all, is unknown and not zero', async () => {

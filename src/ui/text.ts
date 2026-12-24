@@ -1,7 +1,7 @@
 import type { Limits, Session } from '../session/session.ts';
 import { MEMORY_FULL, type Recording, STOPPED } from '../session/recording.ts';
 import type { RefusalError } from '../session/refusal.ts';
-import type { Release } from '../session/settings.ts';
+import type { Release } from '../transport/transport.ts';
 
 /** Every number and message on the page that depends on the board or the recording. */
 

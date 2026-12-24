@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { type Refusal, RefusalError } from '../src/session/refusal.ts';
 import { Session, type SessionOptions } from '../src/session/session.ts';
 import type { BoardState } from '../src/sim/board.ts';
+import { TransportError } from '../src/transport/transport.ts';
 import { lossText } from '../src/ui/text.ts';
 import { TestLink } from './link.ts';
 
@@ -136,6 +137,25 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     assert.equal(link.sent.some((command) => command.includes('StartStreamData')), false);
     const card = new Set(link.sent.flatMap((line) => line.split(/;:?/)).filter((command) => command.includes('STORage')));
     assert.deepEqual([...card].sort(), ['SYSTem:STORage:SD:ENAble 0', 'SYSTem:STORage:SD:ENAble?']);
+  });
+
+  it('INV-044, INV-054: a connection that fails half way tells what is different on the board', async () => {
+    const { session, link, board } = prepare({ sdLogging: true, echo: 1, format: 1 });
+    link.lose = { test: (command) => command === 'SYSTem:ECHO 1' || command === 'SYSTem:STReam:FORmat 0' };
+    const error: unknown = await session.open().catch((reason: unknown) => reason);
+    assert.ok(error instanceof TransportError);
+    assert.deepEqual(error.release, { notRestored: ['the command echo'], sdLoggingTurnedOff: true });
+    assert.deepEqual([board.sdLogging, board.echo, board.format, link.closed], [false, -1, 1, true]);
+  });
+
+  it('INV-054: a card that stays busy was not turned off, and a card that gives no answer can be', async () => {
+    const busy = prepare({ sdLogging: true });
+    busy.board.cardBusy = true;
+    assert.deepEqual((await refused(busy.session, 'SD logging still on')).release, { notRestored: [], sdLoggingTurnedOff: false });
+    const silent = prepare({ sdLogging: true });
+    silent.link.lose = { test: (command) => command.endsWith('SD:ENAble?') && silent.link.sent.includes('SYSTem:STORage:SD:ENAble 0') };
+    const error = (await silent.session.open().catch((reason: unknown) => reason)) as TransportError;
+    assert.deepEqual(error.release, { notRestored: ['SD card recording'], sdLoggingTurnedOff: false });
   });
 
   it('a board that goes away while the page connects is a lost connection', async () => {

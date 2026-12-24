@@ -16,7 +16,7 @@ export class TestLink implements Transport {
   /** Keeps the bytes from the board waiting. */
   hold = false;
   /** The transport takes nothing more, as when the board has stopped reading. */
-  stuck = false;
+  stuck: boolean | RegExp = false;
   /** Whether the page has let go of the link. */
   closed = false;
   /** Changes the reply with the counts of the board on its way to the page. */
@@ -37,8 +37,9 @@ export class TestLink implements Transport {
   }
 
   async write(data: Uint8Array): Promise<void> {
-    if (this.stuck) return new Promise(() => {});
-    const commands = new TextDecoder().decode(data).split('\r\n').filter((line) => line !== '');
+    const text = new TextDecoder().decode(data);
+    if (this.stuck === true || (this.stuck && this.stuck.test(text))) return new Promise(() => {});
+    const commands = text.split('\r\n').filter((line) => line !== '');
     this.sent.push(...commands);
     setTimeout(() => {
       this.pump();

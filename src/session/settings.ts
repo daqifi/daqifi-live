@@ -19,10 +19,3 @@ export const SETTINGS = {
 
 export type Setting = keyof typeof SETTINGS;
 export const settingNames = Object.keys(SETTINGS) as Setting[];
-
-/** What the release could not put back, as text for people. */
-export interface Release {
-  notRestored: string[];
-  /** SD logging was on before. */
-  sdLoggingTurnedOff: boolean;
-}

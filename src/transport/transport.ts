@@ -19,6 +19,8 @@ export interface TransportEvents {
 /** Something the user can act on: show the message as it is. */
 export class TransportError extends Error {
   override readonly name = 'TransportError';
+  /** What is different on the board, if the page had to let go of it because of this error. */
+  release: Release | null = null;
 }
 
 /**
@@ -26,3 +28,10 @@ export class TransportError extends Error {
  * USB rate (205 KB/s). The default is 255 bytes, which is too small for any stream.
  */
 export const RECEIVE_BUFFER_BYTES = 1024 * 1024;
+
+/** What letting go of a board could not put back, as text for people. */
+export interface Release {
+  notRestored: string[];
+  /** SD logging was on before. */
+  sdLoggingTurnedOff: boolean;
+}
