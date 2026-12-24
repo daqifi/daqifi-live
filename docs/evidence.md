@@ -13,6 +13,8 @@ These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recordin
 | 16 | 10 s | 6 times | 60 | 59% | 0 |
 
 - One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 6 seconds, with 5,640,192 samples and no loss. The samples took 256 MB. The whole page took 55 MB at the start, 483 MB after 15 minutes and 560 MB after the end.
+- A second run took that memory apart. The page kept 256 MB of samples and nothing else that grows without an end. The rest was 295 MB at its peak, after 18 minutes: about 50 MB is the page before a recording, about 90 MB stays with the browser, and about 150 MB was used once and waited to be cleaned up. Chrome gave back about 80 MB by itself after the end. A forced clean-up left 397 MB. The simulated board runs in the same process and is a part of these numbers, so a real board should need less.
+- The page takes no more samples at 256 MB, so its memory does not grow with a longer recording. After **Disconnect and discard**, the samples leave the memory.
 - That recording was saved as a file of 880 MB in 10 seconds, with 5,640,192 rows. The page stopped for up to 0.07 seconds during the save. Repeat the run with `npm run measure -- soak 30`.
 - Other programs used a part of the computer during these runs. The load was between 9 and 12, on 12 processor cores.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
