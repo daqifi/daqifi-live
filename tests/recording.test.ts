@@ -56,13 +56,16 @@ test('INV-024: a computer that slept for ten minutes leaves a gap of ten minutes
 });
 
 test('INV-023, INV-056: a stamp of 0, which the board sends as 1, moves neither the rate nor the raster', () => {
-  const clock = new SampleClock(HZ, 1000);
-  const stamps = [-3, -2, -1, 0, 1, 2, 13, 14, 15].map((n) => (n * PERIOD) >>> 0 || 1);
-  for (const [i, ticks] of stamps.entries()) {
-    assert.ok(clock.accepts(ticks, i), String(i));
-    clock.next(ticks, i);
+  const period = 8536; // 4,921 Hz, as the board rounds it
+  for (let zeroAt = 0; zeroAt < 5; zeroAt++) {
+    const clock = new SampleClock(HZ, 4921);
+    const stamps = [0, 1, 2, 3, 4, 5, 16, 17, 18].map((n) => ((n - zeroAt) * period) >>> 0 || 1);
+    for (const [i, ticks] of stamps.entries()) {
+      assert.ok(clock.accepts(ticks, i), `${zeroAt}: ${i}`);
+      clock.next(ticks, i);
+    }
+    assert.deepEqual([clock.rate, clock.missing], [HZ / period, 10], String(zeroAt));
   }
-  assert.deepEqual([clock.rate, clock.missing], [1000, 10]);
 });
 
 test('INV-023: missing samples are counted from the time stamps and not filled', () => {

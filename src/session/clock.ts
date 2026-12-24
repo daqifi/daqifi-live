@@ -8,6 +8,8 @@
  * the computer (`now`, in milliseconds) then tells how often.
  */
 export class SampleClock {
+  /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
+  private static readonly LATE = 25e-6;
   private readonly tickHz: number;
   /** The period that was asked for. The board rounds it up to whole cycles of its timer. */
   private readonly requested: number;
@@ -49,7 +51,8 @@ export class SampleClock {
     const step = this.step(this.stampOf(ticks), now);
     const period = this.period || this.requested;
     const periods = Math.round(step / period);
-    const slack = this.exact && this.period !== 0 ? 1 : 0.1 * period + 0.002 * step;
+    const slack = this.exact && this.period !== 0 ? 1
+      : Math.min(0.45 * period, 0.1 * period + 0.002 * step + (this.exact ? 0 : SampleClock.LATE * this.tickHz));
     if ((periods >= 1 && Math.abs(step - periods * period) <= slack) || ++this.suspects === 3) {
       this.suspects = 0;
       return true;
@@ -60,6 +63,7 @@ export class SampleClock {
   next(sent: number, now: number): number {
     const ticks = this.stampOf(sent);
     const step = this.started ? this.step(ticks, now) : 0;
+    const unsure = ticks === 1 || this.previous === 1; // one of them can be a 0, and the step is then one tick off
     this.previous = ticks;
     this.previousAt = now;
     if (!this.started) {
@@ -73,7 +77,7 @@ export class SampleClock {
       else this.gaps += this.lost(step);
     } else if (!this.exact) {
       this.period = this.requested;
-    } else if (this.period === 0 || step < this.period) {
+    } else if (!unsure && (this.period === 0 || step < this.period)) {
       this.period = step;
     }
     return this.elapsed / this.tickHz;

@@ -40,7 +40,7 @@ On 2026-12-24, every command that the page sends was compared with the source of
 - With an input that shares an ADC, the board sends nothing at the first tick. The first sample comes after two periods. At 1 Hz that is two seconds.
 - A board in standby accepts the command to switch on at once. It needs about 1.2 seconds, and up to 5 seconds more if the charger is not ready.
 - The board refuses to turn SD logging off while it still closes a file. The firmware source mentions waits of more than 100 seconds. The page tries for 10 seconds.
-- Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds.
+- Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds, and the page accepts about 25.
 
 One difference stays. A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that. The page then puts WiFi back at the release, and another program that starts a USB stream without setting the target gets no samples. The board gives no sign that tells the two cases apart.
 
