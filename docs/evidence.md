@@ -12,7 +12,8 @@ These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recordin
 | 16 | 1 s | 4 times | 60 | 43% | 0 |
 | 16 | 10 s | 6 times | 60 | 52% | 0 |
 
-- One recording of 16 inputs and 16 lines ran until memory was full. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB, and the whole page took 532 MB. Later changes to the stop and to the drawing were not in that run.
+- One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB. The whole page took 53 MB at the start and 480 MB after 15 minutes. It does not grow after the end.
+- That recording was saved as a file of 881 MB in 11 seconds, with 5,648,384 rows. The page stopped for up to 0.5 seconds during the save. After a change, a file of 623 MB stopped it for 0.03 seconds. Repeat the run with `npm run measure -- soak 30`.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
 - No run of this repository has used a real board. The proof of concept did.
@@ -43,6 +44,18 @@ On 2026-12-24, every command that the page sends was compared with the source of
 - Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds, and the page accepts about 25.
 
 One difference stays. A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that. The page then puts WiFi back at the release, and another program that starts a USB stream without setting the target gets no samples. The board gives no sign that tells the two cases apart.
+
+## The saved file
+
+On 2026-12-24, a test made samples, sent them as bytes through the decoder, and worked back from each cell of the file to what was sent. `npm test` does that for 36 seconds at the highest rate. `npm run prove-csv` does it for 18 minutes.
+
+- 5,281,739 rows with 16 inputs and 16 lines had no wrong cell. The file had 824 MB.
+- 32,225 samples were missing. Each one has no row, and the times after it are right.
+- 1,548 samples lacked a value. Those cells are empty.
+- Two days at one sample per second were right too. There a gap is longer than the counter of the board can count.
+- Volts have four decimals. All 4,096 readings of an input stay different, and each one leads back to its reading.
+
+The samples were made by the test. This says nothing about the accuracy of a board.
 
 ## The proof of concept
 
