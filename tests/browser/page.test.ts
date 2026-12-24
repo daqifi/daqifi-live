@@ -291,6 +291,31 @@ test('the page', { concurrency: process.env.CI ? 2 : 4 }, async (t) => {
     await recorded(page, 300);
   });
 
+  void t.test('the strips on the start page move as one piece, and do not change their shape', async (t) => {
+    const page = await open(t, { init: 'window.waiting = []; window.requestAnimationFrame = (draw) => waiting.push(draw);' });
+    const changed = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('#backdrop')!;
+      const { width, height } = canvas.getBoundingClientRect();
+      // A tenth of a second apart, the strips are 17 pixels apart.
+      const [before, after] = [1000, 1100].map((now) => {
+        const { waiting } = window as unknown as { waiting: FrameRequestCallback[] };
+        for (const draw of waiting.splice(0)) draw(now);
+        return canvas.getContext('2d')!.getImageData(0, 0, Math.round(width), Math.round(height));
+      });
+      let [ink, different] = [0, 0];
+      for (let y = 0; y < before.height; y++) {
+        for (let x = 40; x < before.width - 40; x++) {
+          const one = before.data[(y * before.width + x) * 4 + 3];
+          const other = after.data[(y * before.width + x - 17) * 4 + 3];
+          ink += Math.max(one, other);
+          different += Math.abs(one - other);
+        }
+      }
+      return different / ink;
+    });
+    assert.ok(changed < 0.02, `${Math.round(changed * 100)}% of the lines changed`);
+  });
+
   void t.test('a phone shows the page without a sideways scroll, with nothing on top of something else', async (t) => {
     const page = await openDemo(t, { viewport: { width: 360, height: 740 } });
     await recorded(page, 300);

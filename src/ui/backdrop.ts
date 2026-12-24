@@ -1,10 +1,20 @@
 import { analogSignals, Noise } from '../sim/signals.ts';
 
-/** The welcome screen's moving strips: three of the demo's signals. Returns the function that stops them. */
+const PIXELS_PER_SECOND = 170;
+/** Seconds between two points of a line, less than a pixel. */
+const STEP = 1 / 240;
+
+/** A heartbeat, a bouncing ball, and a string that vibrates slowly enough to see it. */
+const STRIPS: readonly ((t: number) => number)[] = [
+  ...[analogSignals[0], analogSignals[2]].map(({ volts }) => (t: number) => volts(t, SILENCE)),
+  (t) => 2.5 + 1.9 * Math.exp(-(t % 2.5) * 1.7) * Math.sin(Math.PI * 2 * 14 * (t % 2.5)),
+];
+/** Noise that differs in each frame would make the lines shiver. */
+const SILENCE = Object.assign(new Noise(), { next: () => 0 });
+
+/** The start page's moving strips. Returns the function that stops them. */
 export function runBackdrop(canvas: HTMLCanvasElement): () => void {
   const context = canvas.getContext('2d')!;
-  const noise = new Noise();
-  const strips = [analogSignals[0], analogSignals[2], analogSignals[3]];
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame = 0;
 
@@ -20,14 +30,16 @@ export function runBackdrop(canvas: HTMLCanvasElement): () => void {
     context.strokeStyle = getComputedStyle(canvas).color;
     context.lineWidth = 2;
     context.lineJoin = 'round';
-    const end = 20 + (still ? 0 : now / 1000);
-    const strip = height / strips.length;
-    for (const [i, signal] of strips.entries()) {
+    const end = 60 + (still ? 0 : now / 1000);
+    const strip = height / STRIPS.length;
+    // The points stay on fixed times and move with the paper. On fixed places they would hit a peak in one
+    // frame and miss it in the next.
+    const first = Math.max(0, Math.floor((end - width / PIXELS_PER_SECOND) / STEP));
+    const last = Math.ceil(end / STEP);
+    for (const [i, volts] of STRIPS.entries()) {
       context.beginPath();
-      for (let x = 0; x <= width; x += 1.5) {
-        // The time of a point stays on a fixed raster, so the trace moves without flicker.
-        const t = Math.floor((end - (width - x) / 170) * 400) / 400;
-        context.lineTo(x, strip * (i + 1) - (signal.volts(Math.max(0, t), noise) / 5) * strip * 0.92);
+      for (let n = first; n <= last; n++) {
+        context.lineTo(width - (end - n * STEP) * PIXELS_PER_SECOND, strip * (i + 1) - (volts(n * STEP) / 5) * strip * 0.92);
       }
       context.stroke();
     }
