@@ -16,6 +16,7 @@
     "test:browser": "node build.mjs && node --test --test-force-exit --test-timeout=180000 \"tests/browser/*.test.ts\"",
     "prove-csv": "CSV_MINUTES=18 node --test tests/csv.test.ts",
     "try-board": "node bench/try-board.ts",
+    "check-host": "node bench/check-host.mjs",
     "measure": "node build.mjs && node bench/measure.mjs"
   },
   "devDependencies": {

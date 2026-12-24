@@ -1,5 +1,6 @@
 // Builds dist/index.html: one file with the script, the style, the fonts and the simulated board in it.
 // Its policy lets the browser load and send nothing else, so no recording can leave the computer.
+// _headers and licenses.txt are for the host. The page does not need them.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -31,5 +32,16 @@ const html = (await readFile('src/ui/index.html', 'utf8'))
   .replace('<!-- script -->', () => `<script type="module">${script}</script>`);
 await mkdir('dist', { recursive: true });
 await writeFile('dist/index.html', html);
+// Cloudflare reads this file, and serve.mjs too. The page has the policy too, but only a header can say that no other page may show it in a frame.
+await writeFile('dist/_headers', `${[
+  '/*', `Content-Security-Policy: ${policy}; frame-ancestors 'none'`, 'Permissions-Policy: serial=(self)', 'Referrer-Policy: no-referrer',
+  'X-Content-Type-Options: nosniff', 'Cross-Origin-Opener-Policy: same-origin',
+].join('\n  ')}\n`);
+const license = async (name, path) => `${name}\n\n${(await readFile(path, 'utf8')).trim()}\n`;
+await writeFile('dist/licenses.txt', (await Promise.all([
+  license('DAQiFi Live', 'LICENSE'),
+  license('The font IBM Plex Sans', 'node_modules/@fontsource/ibm-plex-sans/LICENSE'),
+  license('The font IBM Plex Mono', 'node_modules/@fontsource/ibm-plex-mono/LICENSE'),
+])).join(`\n${'-'.repeat(60)}\n\n`));
 const kb = (bytes) => `${(bytes / 1024).toFixed(0)} KB`;
 console.log(`dist/index.html ${kb(html.length)} (${kb(gzipSync(html).length)} gzip), script ${kb(text(page, '.js').length)}, style and fonts ${kb(text(page, '.css').length)}`);

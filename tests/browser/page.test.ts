@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { after, before, test, type TestContext } from 'node:test';
 import { build } from 'esbuild';
@@ -634,6 +636,28 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForSelector('#connect:disabled');
     await page.waitForSelector('#connect:enabled');
     assert.deepEqual([await page.locator('#dialog').isVisible(), await page.locator('#toast').isVisible()], [false, false]);
+  });
+
+  void t.test('INV-040: the page works behind the headers of the host, and no other page can show it', async (t) => {
+    const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: '4273' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    t.after(() => server.kill());
+    await once(server.stdout, 'data');
+    const page = await openWithBoard(t, {}, { allowed: /frame-ancestors|Refused to|X-Frame|cross-origin/i });
+    await page.goto('http://localhost:4273/');
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await stop(page);
+    page.once('dialog', (question) => void question.accept()); // the recording is not saved
+    await page.goto('http://localhost:4273/');
+    await page.click('#demo'); // its simulated board runs in a worker
+    await recorded(page, 100);
+    await page.route('http://other.example/', (route) => route.fulfill({ contentType: 'text/html', body: '<iframe src="http://localhost:4273/"></iframe>' }));
+    page.once('dialog', (question) => void question.accept());
+    await page.goto('http://other.example/');
+    await page.waitForTimeout(500);
+    const inside = await Promise.all(page.frames().slice(1).map((frame) => frame.locator('#demo').count().catch(() => 0)));
+    assert.deepEqual(inside.filter((count) => count > 0), []);
   });
 
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
