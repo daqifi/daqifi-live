@@ -55,7 +55,7 @@ One difference stays. A board whose last stream went over WiFi can answer that i
 On 2026-12-24, a program made visits to simulated boards with random settings, firmware and delays. Up to 30% of the commands were lost, bytes were lost, boards got stuck, and boards were unplugged. In each visit, every step must end, the port must be released, each setting must be back or named, and "nothing lost" must be true.
 
 - It found one error of the page. Bytes that are lost before the first sample or after the last one leave no gap, and the page said that nothing was lost. The board counts the samples that it took and the ones that it discarded at the stop, so the page now compares them. In the firmware source, the difference is the number of samples that a computer must have.
-- After that, 600 of 600 visits were right. In 253 of them the board did not connect, mostly because its replies were lost.
+- After that, 1,000 of 1,000 visits were right. In 409 of them the board did not connect, mostly because its replies were lost.
 - Firmware before 3.10.0 does not count the discarded samples. The page cannot compare then, and says that the end is not checked.
 - Repeat it with `npm run faults`.
 

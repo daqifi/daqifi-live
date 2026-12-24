@@ -50,8 +50,11 @@ export class Recording {
    * Null when the board gave no count: it did not answer, or its firmware is too old.
    */
   discardedAtStop: number | null = 0;
-  /** Samples that the board sent before the first one here, or after the last one. They leave no gap either. */
-  lostAtEnds = 0;
+  /**
+   * Samples that the board sent before the first one here, or after the last one. They leave no gap either.
+   * Null when the counts of the board are not there, or cannot be right.
+   */
+  lostAtEnds: number | null = 0;
   /** Null while it runs. The text is for people. */
   endReason: string | null = null;
   saved: 'no' | 'download started' | 'yes' = 'no';
@@ -131,10 +134,10 @@ export class Recording {
     return true;
   }
 
-  /** Compares with the board: how many samples it sent, and how many it dropped before that. */
-  compare(sent: number, dropped: number): void {
-    const inGaps = Math.max(0, this.missing - dropped);
-    this.lostAtEnds = Math.max(0, sent - this.samples - this.late - inGaps);
+  /** Compares with the board, which knows how many samples there must be from its first tick to its last one. */
+  compare(due: number | null): void {
+    const rest = due === null ? -1 : due - this.samples - this.late - this.missing;
+    this.lostAtEnds = rest < 0 ? null : rest;
   }
 
   /** Damage after the end is no part of the recording. */
