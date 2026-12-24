@@ -13,7 +13,7 @@ A cable comes loose, the board restarts or the computer sleeps. The recording up
 ## Invariants
 
 - INV-045 — Keep every sample that arrived before the connection was lost, and let the person save them.
-- INV-057 — Keep the missing and damaged counts. Say that the count of the board is not known.
+- INV-057 — Keep the missing, damaged and incomplete counts. Say that the count of the board is not known.
 - INV-046 — Report the loss of a connection once, with its cause if it is known.
 - INV-047 — Never connect again or start a recording without the person.
 

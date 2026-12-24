@@ -4,6 +4,7 @@ pattern: automation
 swimlane: Memory guard → Recording
 status: draft
 version: 1
+covers: watch-memory
 ---
 
 # Stop a full recording
@@ -39,6 +40,7 @@ The board counts its own losses until it stops. If its count is higher than the 
 ## Memory contract
 
 Start with a limit of 256 MB. The proof of concept held about 20 minutes of 16 inputs at 4,921 Hz in that space.
+The levels of 16 digital lines fit in 2 more bytes for each sample.
 At 1,000 Hz, 30 minutes used 76 MB. Check the limit on a real Chromebook before the first release.
 
 ## Decision

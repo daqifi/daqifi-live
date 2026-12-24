@@ -39,6 +39,7 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
 - A Chromebook, Windows or Linux.
 - A browser that a school or a company manages.
+- Digital lines. The decoder read them from test files that Google.Protobuf wrote. The page ignored them, and no board sent them.
 - The accuracy of the voltages.
 - Firmware versions other than 3.10.0, and more than one board.
 - A computer that sleeps during a recording.

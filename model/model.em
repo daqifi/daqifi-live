@@ -13,6 +13,7 @@ storyline "Try it without a board" {
     event Demo Board Connected @Board {
       source assigned
       firmware assigned
+      "available inputs" assigned
     }
   }
 
@@ -37,6 +38,7 @@ storyline "Record a signal" after "Try it without a board" {
         source assigned
         firmware assigned
         calibration assigned
+        "available inputs" assigned
         "settings found" assigned
       }
       event Connection Refused @Board {
@@ -58,13 +60,23 @@ storyline "Record a signal" after "Try it without a board" {
     ui Board Header @Experimenter
   }
 
+  slice "Show Available Inputs" {
+    view Available Inputs from "Demo Board Connected", "Board Connected" note "slices/show-available-inputs.md" {
+      "available inputs"
+      "why not" derived
+    }
+    ui Input Picker @Experimenter
+  }
+
   slice "Choose Inputs" {
     ui Input Picker @Experimenter
     command Choose Inputs note "slices/choose-inputs.md" {
-      inputs
+      "analog inputs"
+      "digital lines"
     }
     event Inputs Chosen @Board {
-      inputs
+      "analog inputs"
+      "digital lines"
       "highest rate" assigned
       "highest rate with monitoring" assigned
     }
@@ -72,7 +84,8 @@ storyline "Record a signal" after "Try it without a board" {
 
   slice "Show Rate Choices" {
     view Rate Choices from "Inputs Chosen" note "slices/show-rate-choices.md" {
-      inputs
+      "analog inputs"
+      "digital lines"
       "highest rate"
       "highest rate with monitoring"
     }
@@ -82,11 +95,13 @@ storyline "Record a signal" after "Try it without a board" {
   slice "Start Recording" {
     ui Start Button @Experimenter
     command Start Recording note "slices/start-recording.md" {
-      inputs
+      "analog inputs"
+      "digital lines"
       "requested rate"
     }
     event Recording Started @Recording {
-      inputs
+      "analog inputs"
+      "digital lines"
       "requested rate"
       "monitoring paused" assigned
     }
@@ -94,7 +109,8 @@ storyline "Record a signal" after "Try it without a board" {
 
   slice "Show Recording Settings" {
     view Recording Settings from "Recording Started" note "slices/show-recording-settings.md" {
-      inputs
+      "analog inputs"
+      "digital lines"
       "requested rate"
       "monitoring paused"
     }
@@ -106,12 +122,15 @@ storyline "Record a signal" after "Try it without a board" {
     command Store Samples note "slices/receive-samples.md" {
       "time stamps"
       codes
+      levels
     }
     event Samples Stored @Recording {
       "time stamps"
       codes
+      levels
       missing assigned
       damaged assigned
+      incomplete assigned
     }
   }
 
@@ -119,6 +138,7 @@ storyline "Record a signal" after "Try it without a board" {
     view Live Signals from "Samples Stored" note "slices/show-live-signals.md" {
       "time stamps"
       volts derived
+      levels
     }
     ui Strip Chart @Experimenter
   }
@@ -128,6 +148,7 @@ storyline "Record a signal" after "Try it without a board" {
       "measured rate"? derived
       missing
       damaged
+      incomplete
       "time left" derived
     }
     ui Status Bar @Experimenter
@@ -142,6 +163,7 @@ storyline "Record a signal" after "Try it without a board" {
       "measured rate"? assigned
       missing assigned
       damaged assigned
+      incomplete assigned
       "dropped by the board"? assigned
       "arrived too late" assigned
     }
@@ -154,6 +176,7 @@ storyline "Record a signal" after "Try it without a board" {
       "measured rate"?
       missing
       damaged
+      incomplete
       "dropped by the board"?
       "arrived too late"
       saved derived
@@ -202,6 +225,7 @@ storyline "Keep a recording when the board goes away" after "Record a signal" {
       "measured rate"? assigned
       missing? assigned
       damaged? assigned
+      incomplete? assigned
     }
   }
 
@@ -213,8 +237,14 @@ storyline "Keep a recording when the board goes away" after "Record a signal" {
 }
 
 storyline "Stop when memory is full" after "Record a signal" {
+  slice "Watch Memory" {
+    view Full Recording from "Samples Stored" note "slices/stop-full-recording.md" {
+      "memory left" derived
+    }
+  }
+
   slice "Stop Full Recording" {
-    processor Memory Guard from "Recording Health"
+    processor Memory Guard from "Full Recording"
     command Stop Full Recording note "slices/stop-full-recording.md"
     event Recording Stopped @Recording
   }

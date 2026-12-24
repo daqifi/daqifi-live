@@ -22,7 +22,7 @@ The experimenter disconnects the board, so that another program or person can us
 | Given | When | Then |
 | --- | --- | --- |
 | A recording is not saved | The person disconnects | Ask first. If the person cancels, keep the board and the recording. |
-| The page changed the inputs and the command echo | The person disconnects | Restore both. |
+| The page changed the inputs, the digital port and the command echo | The person disconnects | Restore all three. |
 | SD logging was on before the page connected | The person disconnects | Leave it off and say so. The next USB stream of any program would otherwise write over the last recording. |
 | The board does not answer | The person disconnects | Release the port and name the settings that may have changed. |
 | The page closes without a disconnect | The board is connected again later | Connect as usual. The earlier settings are lost. |

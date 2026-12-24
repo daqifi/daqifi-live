@@ -12,7 +12,7 @@ Answer one question: what did I record, is it complete, and is it safe on my com
 
 ## Invariants
 
-- INV-037 — Keep the loss report with its recording until that recording is replaced. It holds the missing samples, the damaged parts and the count of the board.
+- INV-037 — Keep the loss report with its recording until that recording is replaced. It holds the missing samples, the damaged parts, the incomplete samples and the count of the board.
 - INV-038 — Show if the recording is saved.
 - INV-051 — Show why the recording ended, unless the person stopped it.
 

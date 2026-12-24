@@ -29,6 +29,7 @@ A board can already be at work for another program, so the page looks before it 
 | The board records to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Leave the recording alone. Offer to stop it. |
 | The board records to its SD card | The person connects again and allows the stop | Stop the stream. Then connect. |
 | The board streams over WiFi | The person chooses it over USB | Refuse with the reason `streaming over WiFi`. Leave the stream alone. Offer to stop it. |
+| Another program had turned the digital port on | The person chooses the board | Record that state, and the direction of each line. Change no line. |
 | The firmware does not report a highest rate | The person chooses the board | Refuse with the reason `firmware too old`. Change no setting. |
 | An earlier page left a stream running to USB only | The person chooses the board | Stop that stream and connect. |
 | The board streams to USB and to its SD card | The person chooses it | Refuse with the reason `recording to SD card`. Arriving samples do not prove that the card is idle. |
