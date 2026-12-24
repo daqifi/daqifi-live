@@ -786,6 +786,27 @@ test('the page', { concurrency }, async (t) => {
     await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
   });
 
+  void t.test('INV-042: a recording that is discarded leaves the memory', { skip: engine !== 'chrome' && 'only Chrome tells its memory' }, async (t) => {
+    const page = await openDemo(t);
+    const devtools = await page.context().newCDPSession(page);
+    const kept = async (): Promise<number> => {
+      await devtools.send('HeapProfiler.collectGarbage');
+      const { backingStorageSize } = await devtools.send('Runtime.getHeapUsage') as unknown as { backingStorageSize: number };
+      return backingStorageSize / 2 ** 20;
+    };
+    await stop(page);
+    await page.click('[aria-label="All analog inputs"]');
+    await page.waitForFunction(() => document.querySelector<HTMLOptionElement>('#rate option:last-child')?.value === '4921');
+    await page.selectOption('#rate', '4921');
+    await page.click('#run');
+    await recorded(page, 15_000);
+    await stop(page);
+    assert.ok(await kept() > 0.6, 'the samples are there');
+    await page.click('#leave');
+    await page.waitForSelector('#welcome:visible');
+    assert.ok(await kept() < 0.3, `${await kept()} MB`);
+  });
+
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
     const missing = await open(t, { init: 'delete Navigator.prototype.serial;' });
     assert.equal(await missing.locator('#connect').isVisible(), false);

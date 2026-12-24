@@ -11,6 +11,7 @@ import { Session } from '../src/session/session.ts';
 import { RefusalError } from '../src/session/refusal.ts';
 import { SETTINGS, settingNames } from '../src/session/settings.ts';
 import { lossText } from '../src/ui/text.ts';
+import { TransportError } from '../src/transport/transport.ts';
 import { TtyTransport } from './tty.ts';
 
 const { values: options, positionals: [path] } = parseArgs({
@@ -39,11 +40,12 @@ function advice(error: unknown): string | null {
   const text = String(error);
   if (open.session?.lostReason) return `${open.session.lostReason} Restart the board, because its settings can be different. Then run the script again.`;
   if (error instanceof RefusalError && error.reason === 'port in use') return 'Another program has the port. Close the DAQiFi app and each browser tab with the page, then run the script again.';
+  if (error instanceof TransportError) return `${error.message} Restart the board, then run the script again.`;
   if (/ENOENT|ENXIO|ENODEV/.test(text)) return `There is no port ${path}. Check the cable, look for the name again and run the script again.`;
   return null;
 }
 
-/** Sends lines to the board and returns what came back, without the page's session. */
+/** Sends lines to the board and returns what came back, without the page's session. It ends at a question without an answer. */
 async function consoleWith(lines: string[]): Promise<Record<string, string>> {
   const link = new TtyTransport(path);
   let text = '';
@@ -57,6 +59,7 @@ async function consoleWith(lines: string[]): Promise<Record<string, string>> {
     const limit = performance.now() + 2000;
     while (performance.now() < limit && (text === '' || performance.now() - heard < 150)) await sleep(20);
     answers[line] = text;
+    if (text === '' && line.endsWith('?')) break;
   }
   await link.close();
   await sleep(200);
@@ -169,11 +172,15 @@ if (Object.keys(before).length > 0 && !lost) {
   try {
     await sleep(300);
     const now = await readSettings();
-    await consoleWith(settingNames.filter((name) => now[SETTINGS[name].query] !== before[SETTINGS[name].query])
-      .map((name) => SETTINGS[name].set(Number(before[SETTINGS[name].query]))));
-    const after = await readSettings();
+    const silent = Object.values(now).includes('');
+    if (!silent) {
+      await consoleWith(settingNames.filter((name) => now[SETTINGS[name].query] !== before[SETTINGS[name].query])
+        .map((name) => SETTINGS[name].set(Number(before[SETTINGS[name].query]))));
+    }
+    const after = silent ? now : await readSettings();
     const different = settingQueries.filter((query) => after[query] !== before[query]);
-    check('the board has the settings from before', different.length === 0, different.map((query) => `${query} ${before[query]} -> ${after[query]}`).join(', '));
+    check('the board has the settings from before', different.length === 0, silent ? 'the board does not answer. Restart it.'
+      : different.map((query) => `${query} ${before[query]} -> ${after[query]}`).join(', '));
   } catch (error) {
     check('the board has the settings from before', false, `${advice(error) ?? error} Restart the board.`);
   }
