@@ -12,6 +12,9 @@ export class SampleClock {
   /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
   private static readonly LATE = 25e-6;
   private static readonly MINUTE = 60_000;
+  /** Samples arrive in lumps, but not this many milliseconds apart. */
+  private static readonly STEADY = 500;
+  private static readonly SOON = 3000;
   /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
   private static readonly WRAPS = 150;
   private readonly tickHz: number;
@@ -28,6 +31,9 @@ export class SampleClock {
   private origin = Infinity;
   private originBefore = Infinity;
   private originSince = -Infinity;
+  /** The difference between the two clocks that the samples have now, and since when. */
+  private level = -Infinity;
+  private levelSince = 0;
   private elapsed = 0;
   private started = false;
   private gaps = 0;
@@ -101,12 +107,21 @@ export class SampleClock {
   }
 
   private compareClocks(now: number): void {
+    const origin = now - (this.elapsed / this.tickHz) * 1000;
+    if (Math.abs(origin - this.level) > SampleClock.STEADY) {
+      this.level = origin;
+      this.levelSince = now;
+    } else if (now - this.levelSince > SampleClock.SOON && origin - Math.min(this.origin, this.originBefore) > SampleClock.SOON) {
+      // Samples that waited arrive faster than they were taken. These keep pace, so somebody has set the clock forward.
+      this.origin = this.originBefore = Infinity;
+      this.originSince = now;
+    }
     if (Math.abs(now - this.originSince) > SampleClock.MINUTE) {
       this.originBefore = this.origin;
       this.origin = Infinity;
       this.originSince = now;
     }
-    this.origin = Math.min(this.origin, now - (this.elapsed / this.tickHz) * 1000);
+    this.origin = Math.min(this.origin, origin);
   }
 
   /** The board sends 1 for a stamp of 0. */

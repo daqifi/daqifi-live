@@ -100,6 +100,30 @@ test('INV-023, INV-024: a clock that was just set forward does not make a gap lo
   }
 });
 
+test('INV-023, INV-024: a clock that was set forward is found out, also at a rate where several gaps fit', () => {
+  // At 5,860 Hz the counter wraps seven times in a whole number of periods, so the stamps fit 0 and 35 wraps.
+  const period = 7168;
+  const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
+  for (let n = 0; n <= 58_600; n++) {
+    if (n === 52_740) continue;
+    const ms = (n * period * 1000) / HZ;
+    recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+      1e12 + ms + (n >= 23_440 ? 3_600_000 : 0));
+  }
+  assert.deepEqual([recording.store.latest, recording.missing], [(58_600 * period) / HZ, 1]);
+});
+
+test('INV-023, INV-024: a short gap between samples that waited is not taken for the pause of the page', () => {
+  const recording = new Recording(setup({ digital: [], requestedHz: 100 }));
+  for (let n = 0; n <= 26_500; n++) {
+    if (n === 20_200 || (n > 20_500 && n < 26_000)) continue; // one is lost, and then the buffers were full
+    const now = n > 20_000 && n < 26_000 ? 260_000 : n * 10;
+    const kept = recording.add({ ticks: (1 + n * 420_000) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, 1e12 + now);
+    assert.ok(kept, String(n));
+  }
+  assert.deepEqual([recording.store.latest, recording.missing], [265, 5500]);
+});
+
 test('INV-023, INV-024: a clock that is corrected when the computer wakes up does not change the gap', () => {
   for (const correction of [-300, 300]) {
     const recording = new Recording(setup({ digital: [], limitBytes: 1e8 }));
