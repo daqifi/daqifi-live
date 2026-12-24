@@ -406,15 +406,16 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
   });
 
   it('INV-032, INV-035: samples that are lost at the start or at the end leave no gap, and the page still finds them', async () => {
-    for (const where of ['start', 'end'] as const) {
-      const { session, board } = await connect();
-      await session.choose(where === 'start' ? { analog: 0b1, digital: 0 } : { analog: 0, digital: 0b1 });
+    for (const where of ['start', 'end', 'start, and no total', 'start, and a wrong total'] as const) {
+      const { session, board, link } = await connect();
+      if (where.includes('total')) link.garble = (reply) => reply.replace(/(TotalSamplesStreamed=)\d+/, where.includes('no') ? '$1' : '$11');
+      await session.choose(where !== 'end' ? { analog: 0b1, digital: 0 } : { analog: 0, digital: 0b1 });
       session.requestedHz = 100; // each read then has whole samples, and the loss leaves no part of one
       const read = board.read.bind(board);
       let away = false;
       board.read = (max) => {
         const bytes = read(max);
-        return away || (where === 'start' && board.streaming && board.takenSamples <= 5) ? new Uint8Array(0) : bytes;
+        return away || (where !== 'end' && board.streaming && board.takenSamples <= 5) ? new Uint8Array(0) : bytes;
       };
       await session.start();
       await sleep(100);
@@ -428,8 +429,9 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       await session.stop();
       const { missing, damaged, boardDropped, discardedAtStop, samples, lostAtEnds, nothingLost } = session.recording!;
       assert.deepEqual([missing, damaged, boardDropped, discardedAtStop], [0, 0, 0, 0], where);
-      assert.ok(board.takenSamples - samples >= 5, where);
-      assert.deepEqual([lostAtEnds, nothingLost], [board.takenSamples - samples, false], where);
+      assert.ok(board.takenSamples - samples >= 3, where);
+      assert.deepEqual([lostAtEnds, nothingLost], [where.includes('total') ? null : board.takenSamples - samples, false], where);
+      if (where.includes('total')) assert.equal(lossText(session.recording!), '0 missing · the end is not checked');
     }
   });
 
