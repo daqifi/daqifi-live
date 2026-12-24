@@ -217,6 +217,30 @@ test('the page', { concurrency }, async (t) => {
     assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts, DIO0 (High|Low)\.$/);
   });
 
+  void t.test('INV-030, INV-032: a gap has no values, and a silent board shows no old ones as new', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    const noValue = (): Promise<unknown> => page.waitForFunction(() => document.querySelector('#gutter output')!.textContent === '–');
+    await onBoard(page, ({ board }) => { // for 4 seconds, nothing of the board arrives
+      const read = board.read.bind(board);
+      board.read = (most) => { read(most); return new Uint8Array(); };
+      setTimeout(() => (board.read = read), 4000);
+    });
+    await page.waitForFunction(() => document.querySelector('#note')!.textContent!.startsWith('No samples since 0:0'));
+    await noValue();
+    await page.waitForFunction(() => !document.querySelector('#note')!.textContent!.includes('No samples'));
+    await page.waitForTimeout(500);
+    await stop(page);
+    assert.match((await facts(page)).Lost, /^\d+ missing/);
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 40);
+    await noValue();
+    await page.mouse.move(box.x + box.width - 30, box.y + 40);
+    await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
+  });
+
   void t.test('a drag to the past holds the view while the recording runs on', async (t) => {
     const page = await openDemo(t);
     await page.click('#span label:first-of-type');

@@ -46,6 +46,7 @@ export function notes(session: Session): string[] {
   if (phase === 'closed') return session.lostReason === null || recording?.endReason === session.lostReason ? [] : [session.lostReason];
   if (phase === 'recording' && recording) {
     return [
+      recording.silent && `No samples since ${duration(recording.store.latest)}. Check the board and its cable.`,
       recording.secondsLeft < 60 && 'Less than one minute of memory is left. The recording will then stop.',
       'Stop to change the inputs or the rate.',
       recording.setup.monitoringPaused && 'The board paused its voltage and temperature checks.',
@@ -69,7 +70,7 @@ export interface Fact {
 }
 
 /** The counts stay apart: one damaged part can also leave a gap. No count from the board is not the same as zero. */
-export function lossText({ missing, damaged, incomplete, discardedAtStop, lostAtEnds, boardDropped, boardAgrees, nothingLost }: Recording): string {
+export function lossText({ missing, damaged, incomplete, discardedAtStop, lostAtEnds, boardDropped, boardAgrees, nothingLost, silent }: Recording): string {
   if (nothingLost) return 'None';
   const count = (value: number | null, word: string): string | false => value !== null && value > 0 && `${grouped.format(value)} ${word}`;
   return [
@@ -78,6 +79,7 @@ export function lossText({ missing, damaged, incomplete, discardedAtStop, lostAt
     count(incomplete, 'incomplete'),
     count(lostAtEnds, 'lost at the start or the end'),
     count(discardedAtStop, 'discarded at the stop'),
+    silent && 'no samples arrive now',
     boardDropped === null ? 'no count from the board' : (discardedAtStop === null || lostAtEnds === null) && 'the end is not checked',
     typeof boardDropped === 'number' && !boardAgrees && `the board counted ${grouped.format(boardDropped)}`,
   ].filter((part) => typeof part === 'string').join(' · ');

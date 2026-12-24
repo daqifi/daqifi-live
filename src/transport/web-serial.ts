@@ -117,6 +117,7 @@ export class WebSerialTransport implements Transport {
           reason = UNPLUGGED;
           break;
         }
+        events.onCut();
       } finally {
         this.reader.releaseLock();
         this.reader = null;

@@ -247,7 +247,7 @@ export class Chart {
       context.strokeText(text, 4, at);
       context.fillText(text, 4, at);
     }
-    if (pen) this.drawPen(recording.store, lane, view, y);
+    if (pen) this.drawPen(recording, lane, view, y);
   }
 
   private traceSamples(store: SampleStore, lane: number, view: View, rate: number, y: (code: number) => number): void {
@@ -318,14 +318,14 @@ export class Chart {
     for (let n = Math.ceil(low / step); n * step <= high + 1e-9; n++) {
       const y = Math.round(top + padding + (analogHeight - 2 * padding) * (1 - (n * step - low) / (high - low))) + 0.5;
       this.rule(y, theme.grid);
-      if (y - top >= 14) labels.push([(n * step).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0), y - 1]);
+      if (y - top >= 14) labels.push([(n * step).toFixed(Math.max(0, Math.ceil(-Math.log10(step) - 1e-9))), y - 1]);
     }
     return labels;
   }
 
-  private drawPen(store: SampleStore, lane: number, view: View, y: (code: number) => number): void {
-    const seconds = Math.min(store.latest, view.end);
-    const code = store.at(seconds)?.codes[lane];
+  private drawPen(recording: Recording, lane: number, view: View, y: (code: number) => number): void {
+    const seconds = Math.min(recording.store.latest, view.end);
+    const code = recording.at(seconds)?.codes[lane];
     if (code === null || code === undefined) return;
     const { context, theme, plotWidth } = this;
     const x = (1 - (view.end - seconds) / view.span) * plotWidth;
