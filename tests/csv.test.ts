@@ -114,14 +114,15 @@ test('the check above finds one wrong cell, one missing row and one row too many
     rows[row] = cells.join(',');
   };
   spoilt(() => {})();
-  for (const [what, change] of Object.entries({
+  const faults: Record<string, (rows: string[]) => void> = {
     'a time that is no number': cell(513, 0, () => 'NaN'), 'no time in the first row': cell(0, 0, () => ''),
     'a time that is 2 µs late': cell(7, 0, (text) => (Number(text) + 0.000002).toFixed(6)),
     'a value that is one reading off': cell(9, 3, (text) => (Number(text) + 5 / 4096).toFixed(4)), 'no value': cell(9, 16, () => ''),
     'a value that is no number': cell(9, 1, () => 'NaN'), 'the other level': cell(9, 17, (text) => (text === '1' ? '0' : '1')),
-    'one row less': (rows: string[]) => void rows.splice(20, 1), 'one row twice': (rows: string[]) => void rows.splice(20, 0, rows[20]),
-    'no last row': (rows: string[]) => void rows.splice(-2, 1),
-  })) assert.throws(spoilt(change), assert.AssertionError, what);
+    'one row less': (rows) => void rows.splice(20, 1), 'one row twice': (rows) => void rows.splice(20, 0, rows[20]),
+    'no last row': (rows) => void rows.splice(-2, 1),
+  };
+  for (const [what, change] of Object.entries(faults)) assert.throws(spoilt(change), assert.AssertionError, what);
 });
 
 test('INV-039: four decimals keep all 4,096 readings of an input apart', () => {
