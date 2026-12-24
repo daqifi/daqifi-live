@@ -12,4 +12,6 @@ The picture still has volts at the side of the strip. The proposal shows bar the
 
 The risk is a wrong scale, because its values look right. Thus the file always keeps the volts, and the page never uses a scale from an earlier visit.
 
+**One question needs an answer before the approval:** what happens to a scale when the same board, or another one, connects again? The [slice](../../model/slices/describe-input.md#undecided-connect-again-after-a-recording-with-a-scale) has the cases and a recommendation.
+
 **This adds a column to the file.** The approved rules of [saving](../../model/slices/save-recording.md) need a new version for a described input.
