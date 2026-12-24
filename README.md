@@ -3,7 +3,7 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**This project is in the planning stage.** The repository holds a proposal for review and no page yet.
+**This project is in the planning stage.** The repository holds a proposal for review and no page yet. The page will live at `live.daqifi.com`.
 
 - [Intent](docs/intent.md): who needs this, what is in scope and how we will check the result.
 - [Event model](model/model.em): the behavior from start to end, in small slices.

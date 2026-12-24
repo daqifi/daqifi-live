@@ -12,6 +12,12 @@ Record in the memory of the page and save as CSV. Serve static files over HTTPS.
 
 Keep the page small. Use the DAQiFi app for WiFi, SD cards, digital channels, analog output, calibration and firmware updates.
 
+## Address
+
+The page will live at `https://live.daqifi.com`. The owner chose this address on 2026-12-23. Nothing is there yet.
+Browsers and school policies tie the permission for a board to the address. Do not move the page later, because a move asks everyone again.
+Keep other content off this address, because a permission for a board applies to every page on it.
+
 ## How we will check the result
 
 - A new visitor sees moving signals within ten seconds of opening the page, without a board.
@@ -24,8 +30,7 @@ Keep the page small. Use the DAQiFi app for WiFi, SD cards, digital channels, an
 ## Before we call board support ready
 
 Test a real Chromebook, one that a school manages, a Windows computer and a small laptop. Compare the voltages with a known source.
-Choose the address before anyone uses the page. Browsers and school policies tie the permission for a board to the address, so a later move asks everyone again.
-Write one page for administrators about the policy that allows this site.
+Write one page for administrators about the Chrome policy `SerialAllowUsbDevicesForUrls`. It must allow `https://live.daqifi.com` to use USB vendor 1240 and product 63380.
 
 Keep the decoder in step with Daqifi.Core. The page has its own decoder in TypeScript, because the one from Core adds about 5 MB.
 
