@@ -254,3 +254,99 @@ storyline "Stop when memory is full" after "Record a signal" {
     ui Recording Review @Experimenter
   }
 }
+
+storyline "Look at a saved recording again" after "Try it without a board" {
+  slice "Open Recording File" {
+    ui Start Page @Visitor
+    command Open Recording File note "slices/open-recording-file.md" {
+      file
+    }
+    oneof {
+      event Recording File Opened @Recording {
+        file
+        source assigned
+        "analog inputs" assigned
+        "digital lines" assigned
+        "samples kept" assigned
+        gaps assigned
+      }
+      event Recording File Refused @Recording {
+        file
+        reason assigned
+        row? assigned
+      }
+    }
+  }
+
+  slice "Show Opened File" {
+    view Opened File from "Recording File Opened", "Recording File Refused" note "slices/show-opened-file.md" {
+      file
+      source?
+      "samples kept"?
+      gaps?
+      reason?
+      row?
+    }
+    ui File Review @Visitor
+  }
+}
+
+storyline "Show what a sensor measures" after "Record a signal" {
+  slice "Describe Input" {
+    ui Input Picker @Experimenter
+    command Describe Input note "slices/describe-input.md" {
+      input
+      name
+      unit?
+      factor?
+      offset?
+    }
+    event Input Described @Recording {
+      input
+      name
+      unit?
+      factor?
+      offset?
+    }
+  }
+
+  slice "Show Described Signals" {
+    view Described Signals from "Samples Stored", "Input Described" note "slices/show-described-signals.md" {
+      input
+      name
+      volts derived
+      "value in the unit"? derived
+      unit?
+    }
+    ui Strip Chart @Experimenter
+  }
+}
+
+storyline "Save only a part" after "Record a signal" {
+  slice "Save Part" {
+    ui Save Button @Experimenter
+    command Save Part note "slices/save-part.md" {
+      file
+      "first time"
+      "last time"
+    }
+    event Part Saved @Recording {
+      file
+      "first time"
+      "last time"
+      "samples in the file" assigned
+      "missing in the part" assigned
+    }
+  }
+
+  slice "Show Saved Part" {
+    view Saved Part from "Part Saved" note "slices/show-saved-part.md" {
+      file
+      "first time"
+      "last time"
+      "samples in the file"
+      "missing in the part"
+    }
+    ui Recording Review @Experimenter
+  }
+}
