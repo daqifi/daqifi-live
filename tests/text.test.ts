@@ -142,8 +142,9 @@ test('INV-012: each refusal has one question or one step, and only a running str
     const { canStop } = new RefusalError(reasons[i]);
     assert.deepEqual([canStop, answers.length, answers[0]], [i < 3, i < 3 ? 2 : 1, i < 3 ? 'Leave it alone' : 'Close'], reasons[i]);
   }
-  // The person who can change the setting needs these numbers.
-  assert.match(texts[8].text, /https:\/\/live\.daqifi\.com to use USB vendor 1240 and product 63380/);
+  // Another setting, SerialAllowUsbDevicesForUrls, sounds right too. But the prompt of the browser stays blocked with it.
+  assert.match(texts[8].text, /add https:\/\/live\.daqifi\.com to the setting SerialAskForUrls/);
+  assert.match(texts[8].link!.href, /\/serial-ask-for-urls\/$/);
 });
 
 test('durations', () => {

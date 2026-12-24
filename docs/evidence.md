@@ -32,6 +32,8 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 - The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
 - A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
 
+- The source of Chromium decides which setting helps an administrator, read on 2026-12-24. The prompt checks `SerialAskForUrls`, `SerialBlockedForUrls` and `DefaultSerialGuardSetting`. `SerialAllowUsbDevicesForUrls` counts only for a page that opens a device without a prompt. This page named that setting before, and it would not have helped.
+
 ## Replies of a real board in the tests
 
 - `tests/fixtures/replies-3.10.0.json` has nine replies that one Nyquist 1 with firmware 3.10.0 sent over USB on 2026-12-23. The simulated board sends the same bytes.
