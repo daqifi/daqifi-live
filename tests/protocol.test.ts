@@ -145,13 +145,14 @@ test('random bytes never throw and never stall the stream behind them', () => {
   }
 });
 
-test('INV-025: the answer behind a stop ends the stream, and never completes a message that was cut off', () => {
+test('INV-025: an answer between the samples or behind a stop is read, and never completes a message that was cut off', () => {
   const answer = (text: string): number[] => [...new TextEncoder().encode(text)];
   const run = (bytes: number[], whole: boolean): { seen: (string | boolean)[]; waits: boolean } => {
     const seen: (string | boolean)[] = [];
     const decoder = new FrameDecoder({
       sample: ({ values, count }) => seen.push(values.slice(0, count).join(' ')) > 0,
       damaged: () => void seen.push('damaged'), status: () => {}, streaming: (on) => void seen.push(on),
+      answer: ({ streaming, target, sdLogging }) => void seen.push(`${streaming} ${target} ${sdLogging}`),
     });
     decoder.reset('samples');
     decoder.expectAnswer();
@@ -165,7 +166,9 @@ test('INV-025: the answer behind a stop ends the stream, and never completes a m
     const frame = [...encodeSample(new Writer(), 42_000, Int16Array.from(codes), 0, 3, 0b111)];
     const name = codes.join(' ');
     for (const whole of [true, false]) {
-      for (const [text, on] of [['0\r\n', false], ['1\r\n', true]] as const) {
+      for (const [text, on] of [
+        ['0\r\n', false], ['1\r\n', true], ['1;0;0;-1\r\n', 'true 0 false'], ['1;2;1;-1\r\n', 'true 2 true'], ['0;0;0;-1\r\n', 'false 0 false'],
+      ] as const) {
         assert.deepEqual(run([...frame, ...frame, ...answer(text)], whole).seen, [name, name, on]);
         for (let cut = 1; cut < frame.length; cut++) {
           const { seen } = run([...frame, ...frame.slice(0, -cut), ...answer(text)], whole);
