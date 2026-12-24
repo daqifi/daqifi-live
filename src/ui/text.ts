@@ -195,14 +195,14 @@ export function missingSupport({ secure, serial }: { secure: boolean; serial: bo
 }
 
 /** Before an unsaved recording is lost. */
-export function discardQuestion({ saved }: Recording, action: string): Question {
+export function discardQuestion({ saved, ended }: Recording, action: string): Question {
   return saved === 'download started' ? {
     title: 'Is the file complete?',
     text: 'The browser does not tell this page if the download was completed. Look for the file in your downloads. If you go on, the file stays, and the page removes its own copy.',
     answers: ['Go back', action],
   } : {
     title: 'This recording is not saved',
-    text: 'It is only in this page. If you go on, it is lost. To save it, go back and select Save CSV.',
+    text: `It is only in this page. If you go on, it is lost. To save it, go back and select ${ended ? '' : 'Stop, and then '}Save CSV.`,
     answers: ['Go back', action],
   };
 }
