@@ -91,6 +91,23 @@ test('INV-046: after an unplug in the middle, the script says what to do and kee
   assert.deepEqual([code, Object.keys(saved(output))], [1, ['json', 'bin']]);
 });
 
+test('INV-044: when the board falls silent, the script says to restart it', async () => {
+  const board = new SimulatedBoard({});
+  let silent = false;
+  const { receive, read } = board;
+  // It takes the stop of the first recording, and gives nothing from then on.
+  board.receive = (chunk) => {
+    silent ||= chunk.toString().includes('StopStreamData') && board.streaming;
+    if (!silent) receive.call(board, chunk);
+  };
+  board.read = (bytes) => (silent ? (read.call(board, bytes), new Uint8Array(0)) : read.call(board, bytes));
+  const { code, output } = await tryBoard(board, ['--seconds', '1']);
+  saved(output);
+  assert.match(output, /^STOP {2}The board did not confirm the stop\..* Restart the board, then run the script again\.$/m, output);
+  assert.match(output, /^FAIL {2}the board has the settings from before: the board does not answer\. Restart it\.$/m);
+  assert.equal(code, 1);
+});
+
 test('without a port, the script says so', async () => {
   const script = spawn(process.execPath, [new URL('../bench/try-board.ts', import.meta.url).pathname, '/dev/cu.no-such-board']);
   let output = '';
