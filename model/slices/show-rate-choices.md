@@ -4,11 +4,11 @@ pattern: state-view
 swimlane: Experimenter → Board
 status: ready-to-implement
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:a46a207546967f397455f7ab4685e52016efc8776b2b488545a86d4cf5c6d7b1
-ratifiedSections: (preamble)=fff91598c303e5d8; Invariants=ee27b92cf6191d44; Open Questions=d701b1512340136c; Scenarios=e9556f1ee50fe50e
+ratifiedOn: 2026-12-24
+ratifiedHash: sha256:45dcfc1c89ae04295465030673057e21ffc24526b127faa5dca7dbde46f99a91
+ratifiedSections: (preamble)=fff91598c303e5d8; Invariants=ee27b92cf6191d44; Open Questions=d701b1512340136c; Scenarios=d2cd426106519e15
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+reviewedOn: 2026-12-24
 version: 1
 ---
 
