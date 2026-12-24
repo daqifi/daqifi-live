@@ -374,6 +374,25 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     }
   });
 
+  it('INV-032: a count that arrives damaged, or not at all, is unknown and not zero', async () => {
+    for (const [find, put, text] of [
+      ['QueueDroppedSamples=0', 'QueueDroppedSamples=', '0 missing · no count from the board'],
+      ['QueueDroppedSamples=0', 'QueueDroppedSamplesSteady=0', '0 missing · no count from the board'],
+      ['DioDroppedSamples=0', 'DioDroppedSamples=x', '0 missing · no count from the board'],
+      ['StopDiscardedSamples=0', 'StopDiscardedSamples=', '0 missing · the end is not checked'],
+      ['StopDiscardedDioSamples=0', '', '0 missing · the end is not checked'],
+    ]) {
+      const { session, link } = await connect();
+      await session.choose({ analog: 1, digital: 1 });
+      await session.start();
+      const stopped = session.stop();
+      link.garble = (reply) => reply.replace(find, put);
+      await stopped;
+      assert.deepEqual([session.mayStillStream, lossText(session.recording!)], [false, text], put);
+      await session.close();
+    }
+  });
+
   it('a lost stop at one sample per second is noticed, although the board is quiet between samples', async () => {
     const { session, link, board } = await connect();
     await session.choose({ analog: 1, digital: 0 });

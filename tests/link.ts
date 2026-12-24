@@ -13,6 +13,8 @@ export class TestLink implements Transport {
   lose: RegExp | null = null;
   /** The next bytes from the board that never reach the page. */
   bytesToLose = 0;
+  /** Changes the reply with the counts of the board on its way to the page. */
+  garble: ((text: string) => string) | null = null;
   private events: TransportEvents | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
@@ -51,7 +53,10 @@ export class TestLink implements Transport {
       const chunk = this.board.read(4096);
       const lost = Math.min(this.bytesToLose, chunk.length);
       this.bytesToLose -= lost;
-      if (lost < chunk.length) this.events?.onData(chunk.subarray(lost));
+      const text = this.garble && new TextDecoder().decode(chunk);
+      // Only the reply with the counts is text for sure. Samples stay as they are.
+      const rest = text?.includes('Samples=') ? new TextEncoder().encode(this.garble!(text)) : chunk.subarray(lost);
+      if (rest.length > 0) this.events?.onData(rest);
     }
   }
 }

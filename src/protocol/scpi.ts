@@ -44,7 +44,7 @@ export function scpiError(line: string): { code: number; text: string } | null {
 export function parseStats(lines: readonly string[]): Record<string, number> {
   const stats: Record<string, number> = {};
   for (const line of lines) {
-    const match = /^\s*(\w+)\s*[=:]\s*(\d+)/.exec(line);
+    const match = /^\s*(\w+)\s*[=:]\s*(\d+)\s*$/.exec(line);
     if (match) stats[match[1]] = Number(match[2]);
   }
   return stats;

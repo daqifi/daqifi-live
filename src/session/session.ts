@@ -296,10 +296,10 @@ export class Session {
       this.target = null;
     });
     this.mayStillStream = !stopped;
-    const loss = stopped ? await this.readBoardLoss() : null;
-    recording.boardDropped = loss && loss.dropped;
+    const { dropped, discarded } = stopped ? await this.readBoardLoss(recording) : { dropped: null, discarded: null };
+    recording.boardDropped = dropped;
     // A full memory ends the recording before the board stops, so that rest is not a part of it.
-    if (!recording.memoryFull) recording.discardedAtStop = loss && loss.discarded;
+    if (!recording.memoryFull) recording.discardedAtStop = discarded;
     if (stopped && recording.setup.monitoringPaused) await this.resumeMonitoring();
     if (!this.isClosed()) this.phase = 'idle';
   }
@@ -324,19 +324,21 @@ export class Session {
     return false;
   }
 
-  /** The board's own counts for the last stream, or null when it does not answer. */
-  private async readBoardLoss(): Promise<{ dropped: number; discarded: number | null } | null> {
+  /** The board's own counts for the last stream. Null for a count that did not arrive as a number: it is not zero. */
+  private async readBoardLoss({ setup }: Recording): Promise<{ dropped: number | null; discarded: number | null }> {
     this.lines = [];
     await this.send(Scpi.streamStats);
     // The lines come in one burst, so quiet means that all of them are here.
-    if (!(await this.until(() => this.lines.some((line) => line.startsWith('QueueDroppedSamples')), REPLY_MS))) return null;
+    await this.until(() => parseStats(this.lines).QueueDroppedSamples !== undefined, REPLY_MS);
     await this.untilQuiet(REPLY_MS);
-    const stats = parseStats(this.lines);
+    const {
+      QueueDroppedSamples: queue, DioDroppedSamples: digital = setup.digital.length === 0 ? 0 : undefined,
+      StopDiscardedSamples: analogTail, StopDiscardedDioSamples: digitalTail,
+    }: Record<string, number | undefined> = parseStats(this.lines);
     return {
-      dropped: stats.QueueDroppedSamples + (stats.DioDroppedSamples ?? 0),
+      dropped: queue === undefined || digital === undefined ? null : queue + digital,
       // The analog and the digital part of one sample have a count each. Older firmware has neither.
-      discarded: stats.StopDiscardedSamples === undefined ? null
-        : Math.max(stats.StopDiscardedSamples, stats.StopDiscardedDioSamples ?? 0),
+      discarded: analogTail === undefined || digitalTail === undefined ? null : Math.max(analogTail, digitalTail),
     };
   }
 
