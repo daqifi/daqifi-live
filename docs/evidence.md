@@ -23,7 +23,22 @@ These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recordin
 - The page works at 320 pixels, as with a zoom of 400 % on a laptop, and in the high-contrast colours of the system.
 - No person has used the page with a screen reader yet. The tests check names, roles and what speaks by itself.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
-- No run of this repository has used a real board. The proof of concept did.
+
+## The code of the page with a real board, without a browser
+
+These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. `npm run try-board` uses the session, the decoder and the recording of the page from Node.js. **Chrome and Web Serial were not a part of it.** No wire was connected. Each recording took ten seconds.
+
+| Inputs | Requested | Measured | Samples | Missing | Discarded at the stop |
+| --- | --- | --- | --- | --- | --- |
+| 4 analog, 1 digital | 1,000 Hz | 1,000.0 Hz | 10,007 | 0 | 1 |
+| 16 analog | 4,921 Hz | 4,920.3 Hz | 49,319 | 0 | 0 |
+| 16 analog, 16 digital | 4,921 Hz | 4,920.3 Hz | 49,280 | 0 | 0 |
+| 16 digital | 16,000 Hz | 15,981.7 Hz | 159,868 | 0 | 148 |
+
+- All 13 checks passed. The board was asked for its settings before and after, and they were the same.
+- The board answers the question about its stream between the samples, also at the highest rate. The page asks it before each stop.
+- A first run passed 11 of 13 checks. The board had discarded 1 sample in one recording and 25 in another at the stop. The page counted them right, and the script took them for a loss. At a stop, the board throws away what still waits in its queue. The most was 148 samples, or 9 ms.
+- Not a part of these runs: a wire on an input, a pulled cable, and a computer that sleeps. [Try a real board](try-a-board.md) has those steps.
 
 ## Connecting a board, with the simulated board only
 

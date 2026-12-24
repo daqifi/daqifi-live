@@ -99,7 +99,11 @@ async function record(session: Session, choice: Choice, hz: 'highest' | number, 
 }
 const outcome = (recording: Recording): string =>
   `${recording.samples} samples, ${recording.measuredHz?.toFixed(1) ?? 'not measured'} Hz of ${recording.setup.requestedHz} Hz, lost: ${lossText(recording)}`;
-const good = (recording: Recording): boolean => recording.nothingLost && recording.samples > 0.9 * seconds * recording.setup.requestedHz;
+/** At a stop, the board throws away the few samples that still wait in its queue. That is the end of the recording and not a loss in it. */
+const STOP_QUEUE_S = 0.02;
+const good = ({ unbroken, boardDropped, lostAtEnds, discardedAtStop, silent, samples: count, setup }: Recording): boolean =>
+  unbroken && boardDropped === 0 && lostAtEnds === 0 && !silent && count > 0.9 * seconds * setup.requestedHz
+  && discardedAtStop !== null && discardedAtStop <= Math.max(1, STOP_QUEUE_S * setup.requestedHz);
 
 const samples: Uint8Array[] = [];
 let serial = '';

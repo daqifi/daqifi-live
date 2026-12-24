@@ -1,4 +1,5 @@
 import { type Cursor, readVarint32, zigzagDecode } from './wire.ts';
+import { findStreamAnswer, type StreamAnswer } from './scpi.ts';
 import { type BoardStatus, decodeStatus } from './status.ts';
 
 /** No message is larger. The status reply has about 600 bytes, and a sample of 16 inputs about 50. */
@@ -7,6 +8,15 @@ const LONGEST = { reply: 4096, samples: 128 } as const;
 const MAX_GAP = 1024;
 /** At most this many values in one message: more means that the bytes are not a frame. */
 export const MAX_VALUES = 32;
+
+/**
+ * The two answers that can come between the samples, as the characters that each byte can be: whether the board
+ * streams, and the one to `STREAM_QUESTION`. That one ends with the echo, which the page has set to -1. No sample
+ * starts like one of them. The long one is first, because it ends like the short one.
+ */
+const ANSWERS = [['01', ';', '0123', ';', '01', ';', '-', '1', '\r', '\n'], ['01', '\r', '\n']]
+  .map((places) => places.map((characters) => [...characters].map((one) => one.charCodeAt(0))));
+const LONGEST_ANSWER = ANSWERS[0].length;
 
 /** One streamed sample. The decoder reuses one instance: copy what you keep. */
 export interface Sample {
@@ -29,6 +39,8 @@ export interface FrameSink {
   status(status: BoardStatus): void;
   /** The board answered between the samples whether it streams. Behind a stop, this is the end of the stream. */
   streaming?(on: boolean): void;
+  /** The board answered `STREAM_QUESTION` between the samples. */
+  answer?(now: StreamAnswer): void;
 }
 
 const Step = { Again: 0, Wait: 1 } as const;
@@ -74,7 +86,7 @@ export class FrameDecoder {
   }
 
   /**
-   * The board was asked if it streams. If the last message lost some bytes, the answer behind it can complete
+   * The board was asked something about its stream. If the last message lost some bytes, the answer behind it can complete
    * it and give a wrong value. So a message that can hold a part of the answer waits for what follows.
    */
   expectAnswer(): void {
@@ -84,17 +96,24 @@ export class FrameDecoder {
   /** Nothing more will come: a message that is still open was cut off. Whole ones can lie behind it. */
   finish(): void {
     // An answer at the end stands apart, or the rest of the message in front of it could take it in.
-    const answer = this.endsWithReply ? this.buffer[this.end - 3] : null;
-    if (answer !== null) this.end -= 3;
+    const answer = this.answerAtEnd();
+    this.end -= answer;
     this.ending = false;
     while (this.start < this.end) if (this.step(true) === Step.Wait) this.skip(1);
-    if (answer !== null) this.sink.streaming?.(answer === 0x31);
+    if (answer > 0) this.report(this.end, answer);
     this.start = this.end = 0;
   }
 
   /** Whether the bytes that wait end with that answer: the message in front of it was cut off. */
   get endsWithReply(): boolean {
-    return this.expected === 'samples' && this.end - this.start > 3 && this.isReply(this.end - 3);
+    return this.answerAtEnd() > 0;
+  }
+
+  /** The length of the answer behind an open message, or 0. */
+  private answerAtEnd(): number {
+    if (this.expected !== 'samples') return 0;
+    return ANSWERS.map((places) => places.length)
+      .find((length) => this.end - this.start > length && this.answerAt(this.end - length) === length) ?? 0;
   }
 
   push(chunk: Uint8Array): void {
@@ -104,15 +123,25 @@ export class FrameDecoder {
     if (this.start === this.end) this.start = this.end = 0;
   }
 
-  /** `0` or `1` and CR LF. No sample starts with that. */
-  private isReply(at: number): boolean {
-    return at + 2 < this.end && this.couldBeReply(at);
+  /** The length of the answer that is here. 0 = none, -1 = the bytes fit so far, and the rest is not here yet. */
+  private answerAt(at: number): number {
+    const { buffer, end } = this;
+    if (buffer[at] !== 0x30 && buffer[at] !== 0x31) return 0;
+    let open = false;
+    for (const places of ANSWERS) {
+      let i = 0;
+      while (i < places.length && at + i < end && places[i].includes(buffer[at + i])) i++;
+      if (i === places.length) return i;
+      open ||= at + i === end;
+    }
+    return open ? -1 : 0;
   }
 
-  /** The same, for as many of its bytes as are here. */
-  private couldBeReply(at: number): boolean {
-    const { buffer, end } = this;
-    return (buffer[at] === 0x30 || buffer[at] === 0x31) && (at + 1 >= end || buffer[at + 1] === 0x0d) && (at + 2 >= end || buffer[at + 2] === 0x0a);
+  private report(at: number, length: number): void {
+    const text = String.fromCharCode(...this.buffer.subarray(at, at + length));
+    const now = findStreamAnswer(text);
+    if (now) this.sink.answer?.(now);
+    else this.sink.streaming?.(text[0] === '1');
   }
 
   private append(chunk: Uint8Array): void {
@@ -139,10 +168,14 @@ export class FrameDecoder {
       return Step.Again;
     }
 
-    if (this.expected === 'samples' && this.isReply(at)) {
-      this.start += 3;
-      this.sink.streaming?.(buffer[at] === 0x31);
-      return Step.Again;
+    if (this.expected === 'samples') {
+      const answer = this.answerAt(at);
+      if (answer < 0) return Step.Wait;
+      if (answer > 0) {
+        this.start += answer;
+        this.report(at, answer);
+        return Step.Again;
+      }
     }
 
     cursor.pos = at;
@@ -156,11 +189,11 @@ export class FrameDecoder {
 
     if (!this.decode(body, frameEnd)) return this.skip(1);
     if (this.ending) {
-      for (let taken = 1; taken <= 3; taken++) {
+      for (let taken = LONGEST_ANSWER; taken > 0; taken--) {
         const from = frameEnd - taken;
-        if (from <= at || !this.couldBeReply(from)) continue;
-        if (from + 3 > end || (taken === 3 && end === frameEnd)) return Step.Wait;
-        if (taken < 3) return this.skip(from - at);
+        const answer = from <= at ? 0 : this.answerAt(from);
+        if (answer < 0 || (answer === taken && end === frameEnd)) return Step.Wait;
+        if (answer > taken) return this.skip(from - at);
       }
     }
     if (this.isStatus) {
