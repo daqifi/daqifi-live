@@ -414,8 +414,9 @@ export class Session {
     this.decoder.reset('samples');
     this.target = next;
     this.reading = 'samples';
-    const sent = await this.trySend(Scpi.start(this.requestedHz));
-    if (sent && (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS))) return;
+    // Only a sample proves the start. A transport can report late that the board took the command, or never.
+    void this.trySend(Scpi.start(this.requestedHz));
+    if (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS)) return;
     if (this.isClosed()) throw new TransportError(LOST);
     // No sample: the board refused, and its error queue says why.
     this.target = null;

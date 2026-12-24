@@ -424,6 +424,21 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     }
   });
 
+  it('INV-019, INV-034: samples count, whatever the transport says about the start and the stop', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    link.slowReport = { commands: /StartStreamData|StopStreamData/, ms: 2100 };
+    const from = performance.now();
+    await session.start();
+    assert.ok(performance.now() - from < 1000);
+    assert.equal(session.phase, 'recording');
+    await sleep(300);
+    await session.stop();
+    const { samples, ended, nothingLost } = session.recording!;
+    assert.deepEqual([samples, ended, nothingLost, session.mayStillStream], [board.takenSamples, true, true, false]);
+    await session.release();
+  });
+
   it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
     const { session, link } = await connect();
     await session.choose({ analog: 1, digital: 0 });

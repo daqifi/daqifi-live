@@ -17,6 +17,8 @@ export class TestLink implements Transport {
   hold = false;
   /** The transport takes nothing more, as when the board has stopped reading. */
   stuck: boolean | RegExp = false;
+  /** The board gets these commands at once, but the transport reports it this much later. */
+  slowReport: { commands: RegExp; ms: number } | null = null;
   /** Whether the page has let go of the link. */
   closed = false;
   /** Changes the reply with the counts of the board on its way to the page. */
@@ -45,6 +47,7 @@ export class TestLink implements Transport {
       this.pump();
       for (const command of commands) if (!this.lose?.test(command)) this.board.receive(new TextEncoder().encode(`${command}\r\n`));
     }, this.latencyMs);
+    if (this.slowReport?.commands.test(text)) await new Promise((resolve) => setTimeout(resolve, this.slowReport!.ms));
   }
 
   async close(): Promise<void> {
