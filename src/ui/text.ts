@@ -174,8 +174,8 @@ export function refusalText({ reason, found }: RefusalError): Question {
     };
     case 'blocked by a setting': return {
       title: 'A setting of this browser blocks USB devices',
-      text: `The administrator of this computer can allow ${ADDRESS} to use USB vendor 1240 and product 63380.`,
-      link: { text: 'The setting, for administrators', href: 'https://chromeenterprise.google/policies/serial-allow-usb-devices-for-urls/' },
+      text: `The administrator of this computer can add ${ADDRESS} to the setting SerialAskForUrls.`,
+      link: { text: 'The setting, for administrators', href: 'https://chromeenterprise.google/policies/serial-ask-for-urls/' },
       answers: ['Close'],
     };
   }
