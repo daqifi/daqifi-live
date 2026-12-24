@@ -123,7 +123,9 @@ export class Recording {
     let next = 0;
     for (let j = 0; j < channels; j++) this.values[j] = !short || mask & (1 << j) ? values[next++] : MISSING;
     if (short || (this.lines !== 0 && !hasDigital)) this.incomplete++;
-    this.store.append(this.clock.next(sample.ticks, now), this.values, hasDigital ? sample.digital : null);
+    const missing = this.missing;
+    const seconds = this.clock.next(sample.ticks, now);
+    this.store.append(seconds, this.values, hasDigital ? sample.digital : null, this.missing > missing);
     return true;
   }
 
