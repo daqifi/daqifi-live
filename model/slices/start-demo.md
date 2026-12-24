@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: state-change
 swimlane: Visitor → Board
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/2
+shippedVersion: 1
+shippedOn: 2026-12-23
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-23
 ratifiedHash: sha256:8da3f0678b02fddddb5e60cc077f24ab98f5efd8977627273e9123d0919b9458

@@ -3,12 +3,28 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**This project is in the planning stage.** The repository holds a proposal for review and no page yet. The page will live at `live.daqifi.com`.
+**The demo works. The page cannot connect to a board yet.** Nothing is published. The page will live at `live.daqifi.com`.
+
+## Try the demo
+
+You need Node.js 24 or newer.
+
+```sh
+npm ci
+npm start
+```
+
+Open `http://localhost:4173/` and select **Start the demo**. The simulated board has 16 analog inputs and 16 digital lines.
+A recording stops when it has filled 256 MB. To see that in a few seconds, open `http://localhost:4173/?memoryMB=0.1`.
+
+`npm start` also writes `dist/index.html`. That one file is the whole page, and it opens without a server.
+
+## Read the plan
 
 - [Intent](docs/intent.md): who needs this, what is in scope and how we will check the result.
 - [Event model](model/model.em): the behavior from start to end, in small slices.
 - [Slice specifications](model/slices/): the rules and failure cases of each slice.
-- [Evidence](docs/evidence.md): what a proof of concept showed, and what nobody has tested.
+- [Evidence](docs/evidence.md): what the demo and a proof of concept showed, and what nobody has tested.
 
 ![A visitor tries the demo. An experimenter connects a board, chooses analog inputs and digital lines, records, saves the recording and releases the board. A recording survives a lost connection. A full recording stops by itself.](model/model.svg)
 

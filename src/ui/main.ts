@@ -1,0 +1,320 @@
+import './style.css';
+import { startDemo } from '../session/demo.ts';
+import type { Choice } from '../session/inputs.ts';
+import type { Recording } from '../session/recording.ts';
+import { Session } from '../session/session.ts';
+import { analogSignals, digitalSignals } from '../sim/signals.ts';
+import { SimulatedTransport } from '../transport/simulated.ts';
+import { TransportError } from '../transport/transport.ts';
+import { runBackdrop } from './backdrop.ts';
+import { Chart, type Scale } from './chart.ts';
+import { save, SaveError } from './save.ts';
+import { boardText, endText, facts, hertz, notes, rateChoices, unavailableText } from './text.ts';
+import { TimeWindow } from './window.ts';
+
+const SPANS = [1, 2, 5, 10, 30, 60];
+const BANKS = [{ id: 'analog', prefix: 'AI', title: 'Analog' }, { id: 'digital', prefix: 'DIO', title: 'Digital' }] as const;
+const EVERY = 0xffff;
+
+/** The most memory that the samples may take. A smaller one, to see the page stop: ?memoryMB=1 */
+const LIMIT_MB = 256;
+const askedMb = Number(new URLSearchParams(location.search).get('memoryMB'));
+const limitBytes = (askedMb > 0 && askedMb < LIMIT_MB ? askedMb : LIMIT_MB) * 1024 * 1024;
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
+  const made = document.createElement(tag);
+  made.className = className;
+  made.textContent = text;
+  return made;
+};
+
+let session: Session | null = null;
+/** The recording that the strips show. */
+let shown: Recording | null = null;
+
+const chart = new Chart($('strips'), $<HTMLCanvasElement>('plot'), $<HTMLCanvasElement>('axis'));
+const time = new TimeWindow(chart, $<HTMLCanvasElement>('plot'), () => shown, () => render(), () => readAloud());
+
+// --- actions --------------------------------------------------------------------------------------
+
+/** Runs one action at a time. A click while the board is still busy with the last one does nothing. */
+let busy = false;
+async function act(action: () => Promise<void>): Promise<void> {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    await action();
+  } catch (error) {
+    report(error);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function report(error: unknown): void {
+  const known = error instanceof TransportError || error instanceof SaveError;
+  if (!known) console.error(error);
+  toast(known ? error.message : 'Something went wrong. Reload the page to start again.');
+}
+
+async function openDemo(): Promise<void> {
+  const source = URL.createObjectURL(new Blob([BOARD_WORKER_SOURCE], { type: 'text/javascript' }));
+  const demo = new Session(new SimulatedTransport(new Worker(source)), {
+    limitBytes,
+    labels: { analog: analogSignals.map(({ name }) => name), digital: digitalSignals.map(({ name }) => name) },
+    onChange: () => render(),
+  });
+  session = demo;
+  try {
+    await startDemo(demo);
+    $('plot').focus({ preventScroll: true });
+  } catch (error) {
+    session = null;
+    await demo.close();
+    throw error;
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
+async function leave(): Promise<void> {
+  await session!.close();
+  session = shown = null;
+}
+
+function choose(change: Partial<Choice>): void {
+  session!.choose({ ...session!.choice, ...change }).catch(report);
+}
+
+// --- controls -------------------------------------------------------------------------------------
+
+function radios<T extends string | number>(
+  id: string, options: readonly (readonly [T, string])[], current: T, choose: (value: T) => void,
+): void {
+  $(id).append(...options.map(([value, text]) => {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'radio';
+    input.name = id;
+    input.value = String(value);
+    input.checked = value === current;
+    input.addEventListener('change', () => choose(value));
+    label.append(input, element('span', '', text));
+    return label;
+  }));
+}
+
+function buildControls(): void {
+  radios('span', SPANS.map((span) => [span, `${span} s`] as const), time.view.span, (span) => {
+    time.view.span = span;
+  });
+  radios<Scale>('scale', [['full', '0–5'], ['fit', 'Fit']], 'full', (scale) => {
+    chart.scale = scale;
+  });
+  for (const { id, prefix, title } of BANKS) {
+    const all = element('button', 'quiet', 'All');
+    const none = element('button', 'quiet', 'None');
+    all.addEventListener('click', () => choose({ [id]: EVERY }));
+    none.addEventListener('click', () => choose({ [id]: 0 }));
+    all.setAttribute('aria-label', `All ${title.toLowerCase()} inputs`);
+    none.setAttribute('aria-label', `No ${title.toLowerCase()} inputs`);
+    const pins = element('div', 'pins');
+    pins.append(...Array.from({ length: 16 }, (_, i) => {
+      const label = element('label', 'pin');
+      const input = element('input');
+      input.type = 'checkbox';
+      input.addEventListener('change', () => choose({ [id]: session!.choice[id] ^ (1 << i) }));
+      label.append(input, element('i'), element('span', '', `${prefix}${i}`));
+      return label;
+    }));
+    const buttons = element('div', 'bank-all');
+    buttons.append(all, none);
+    $(id).append(element('h3', '', title), pins, buttons);
+  }
+  $('rate').addEventListener('change', () => {
+    session!.requestedHz = Number($<HTMLSelectElement>('rate').value);
+    render();
+  });
+  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : session!.start())));
+  $('save').addEventListener('click', () => void act(async () => {
+    if (await save(shown!)) toast(shown!.saved === 'yes' ? 'The recording is saved.' : 'The download started.');
+  }));
+  $('leave').addEventListener('click', () => void act(leave));
+  $('live').addEventListener('click', () => time.follow());
+  $('demo').addEventListener('click', () => void act(openDemo));
+}
+
+// --- the page around the strips -------------------------------------------------------------------
+
+let stopBackdrop: (() => void) | null = null;
+
+/** Shows the state of the session. It runs after each change, and not for each sample. */
+function render(): void {
+  // The start page stays until the board has told what it is.
+  const open = session !== null && session.available.digital.length > 0;
+  $('welcome').hidden = open;
+  $('scope').hidden = $('board').hidden = $('bar-end').hidden = !open;
+  if (open) stopBackdrop?.();
+  stopBackdrop = open ? null : stopBackdrop ?? runBackdrop($<HTMLCanvasElement>('backdrop'));
+  $<HTMLButtonElement>('demo').disabled = busy;
+  if (!open || !session) return;
+
+  if (session.recording !== shown && session.recording) show(session.recording);
+  const { phase, choice, available, limits, requestedHz, simulated } = session;
+  const { name, detail } = boardText(session);
+  $('board-name').textContent = name;
+  $('board-detail').textContent = detail;
+  $('simulated').hidden = !simulated;
+
+  const running = phase === 'recording' || phase === 'stopping';
+  const run = $<HTMLButtonElement>('run');
+  run.classList.toggle('running', running);
+  run.querySelector('span')!.textContent = running ? 'Stop' : 'Start';
+  run.disabled = busy || phase === 'closed' || (!running && (choice.analog | choice.digital) === 0);
+
+  const locked = phase !== 'idle';
+  $<HTMLFieldSetElement>('terminals').disabled = locked;
+  for (const { id } of BANKS) {
+    for (const [i, pin] of [...$(id).querySelectorAll<HTMLLabelElement>('.pin')].entries()) {
+      const reason = available[id][i] ?? null;
+      const input = pin.querySelector('input')!;
+      input.checked = (choice[id] & (1 << i)) !== 0;
+      input.disabled = reason !== null;
+      pin.title = reason ?? '';
+    }
+  }
+  const reasons = BANKS.flatMap(({ id, prefix }) => unavailableText(prefix, available[id]));
+  $('reasons').hidden = reasons.length === 0;
+  $('reasons').replaceChildren(...reasons.map((reason) => element('li', '', reason)));
+
+  const rate = $<HTMLSelectElement>('rate');
+  rate.disabled = locked || !limits;
+  rate.replaceChildren(...rateChoices(limits, requestedHz).map((hz) => {
+    const option = element('option', '', `${hertz(hz)}${hz === limits!.paused ? ' (maximum)' : ''}`);
+    option.value = String(hz);
+    option.selected = hz === requestedHz;
+    return option;
+  }));
+
+  // The loss report is complete only after the board has stopped.
+  $<HTMLButtonElement>('save').disabled = busy || !shown?.ended || phase === 'stopping';
+  $<HTMLButtonElement>('leave').disabled = busy;
+  $('live').hidden = !running || time.following;
+  $('empty').hidden = shown !== null;
+  renderFacts();
+}
+
+/** Puts a new recording on the strips. */
+function show(recording: Recording): void {
+  shown = recording;
+  const lane = (kind: string, name: string, label: string): HTMLElement => {
+    const row = element('div', kind);
+    const text = element('span', 'label', label);
+    text.title = label;
+    row.append(element('b', '', name), text, element('output', '', '–'));
+    return row;
+  };
+  const { analog, digital } = recording.setup;
+  const lines = element('div', 'lines');
+  lines.append(...digital.map(({ name, label }) => lane('line', name, label)));
+  $('gutter').replaceChildren(...analog.map(({ name, label }) => lane('lane', name, label)), ...(digital.length > 0 ? [lines] : []));
+  chart.show(recording);
+  time.reset();
+}
+
+function renderFacts(): void {
+  setText($('note'), notes(session!).join(' '));
+  if (!shown) return $('facts').replaceChildren();
+  const items = facts(shown);
+  const list = $('facts');
+  if (list.childElementCount !== items.length) {
+    list.replaceChildren(...items.map(() => {
+      const item = element('div');
+      item.append(element('dt'), element('dd'));
+      return item;
+    }));
+  }
+  for (const [i, { name, value, state = '' }] of items.entries()) {
+    const item = list.children[i] as HTMLElement;
+    item.dataset.state = state;
+    setText(item.firstElementChild!, name);
+    setText(item.lastElementChild!, value);
+  }
+  setText($('ended'), endText(shown));
+  $('ended').hidden = endText(shown) === '';
+}
+
+/** A screen reader repeats a text that is written again, also when it is the same. */
+function setText(target: Element, text: string): void {
+  if (target.textContent !== text) target.textContent = text;
+}
+
+/** The value of each input at a time, in the order of the strips. */
+function valuesAt(recording: Recording, seconds: number): { seconds: number; values: string[] } {
+  const { analog, digital } = recording.setup;
+  const sample = recording.store.at(seconds)!;
+  const missing = '–';
+  return {
+    seconds: sample.seconds,
+    values: [
+      ...analog.map(({ gain, offset }, i) => (sample.codes[i] === null ? missing : (sample.codes[i] * gain + offset).toFixed(3))),
+      ...digital.map(({ channel }) => (sample.levels === null ? missing : sample.levels & (1 << channel) ? 'High' : 'Low')),
+    ],
+  };
+}
+
+function showValues(recording: Recording): void {
+  const { values } = valuesAt(recording, chart.cursor ?? time.view.end);
+  for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) setText(output, values[i] ?? '');
+}
+
+let readTimer = 0;
+/** Tells a screen reader the time and the values, once the reading line stays in one place. */
+function readAloud(): void {
+  clearTimeout(readTimer);
+  readTimer = window.setTimeout(() => {
+    if (!shown || shown.samples === 0 || time.reading === null) return;
+    const { seconds, values } = valuesAt(shown, chart.timeAt(time.reading, time.view));
+    const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
+    const units = shown.setup.analog.length;
+    $('reading').textContent = `${seconds.toFixed(3)} seconds. ${names.map((name, i) =>
+      `${name} ${values[i] === '–' ? 'missing' : `${values[i]}${i < units ? ' volts' : ''}`}`).join(', ')}.`;
+  }, 400);
+}
+
+let toastTimer = 0;
+function toast(message: string): void {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    $('toast').hidden = true;
+  }, 9000);
+}
+
+// --- drawing --------------------------------------------------------------------------------------
+
+let previousFrame = 0;
+let previousText = 0;
+
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  const elapsed = Math.min(0.25, (now - previousFrame) / 1000);
+  previousFrame = now;
+  if (!shown || shown.samples === 0) return;
+  time.advance(elapsed, shown.store.latest, !shown.ended);
+  chart.cursor = time.reading === null ? null : shown.store.at(chart.timeAt(time.reading, time.view))!.seconds;
+  chart.draw(time.view, time.following);
+  if (time.reading !== null || now - previousText > 100) showValues(shown);
+  if (now - previousText > 100) {
+    previousText = now;
+    renderFacts();
+  }
+}
+
+buildControls();
+render();
+requestAnimationFrame(frame);

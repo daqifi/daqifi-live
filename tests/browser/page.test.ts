@@ -1,0 +1,334 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { after, before, test, type TestContext } from 'node:test';
+import * as playwright from 'playwright-core';
+
+// Runs the built page in a real browser: Chrome, or the one that BROWSER names (firefox or webkit).
+const url = new URL('../../dist/index.html', import.meta.url).href;
+const engine = (process.env.BROWSER ?? 'chrome') as 'chrome' | 'firefox' | 'webkit';
+let browser: playwright.Browser;
+
+before(async () => {
+  browser = engine === 'chrome' ? await playwright.chromium.launch({ channel: 'chrome' }) : await playwright[engine].launch();
+});
+after(() => browser.close());
+
+type Page = playwright.Page;
+/** The page area of a browser window on a screen of 1366 x 768. */
+const LAPTOP = { width: 1366, height: 657 };
+
+async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, allowed = /^$/ } = {}): Promise<Page> {
+  const context = await browser.newContext({ viewport, acceptDownloads: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => message.type() === 'error' && !allowed.test(message.text()) && errors.push(message.text()));
+  t.after(() => assert.deepEqual(errors, []));
+  // A test cannot answer the save dialog of the system. Without it the page downloads the file.
+  await page.addInitScript(`delete window.showSaveFilePicker; ${init}`);
+  await page.goto(url + query);
+  return page;
+}
+
+async function openDemo(t: TestContext, options?: Parameters<typeof open>[1]): Promise<Page> {
+  const page = await open(t, options);
+  await page.click('#demo');
+  await page.waitForSelector('#plot:visible');
+  return page;
+}
+
+const facts = async (page: Page): Promise<Record<string, string>> => Object.fromEntries(
+  await page.locator('#facts div').evaluateAll((items) => items.map((item) => [...item.children].map((part) => part.textContent!))));
+const samples = async (page: Page): Promise<number> => Number((await facts(page)).Samples?.replaceAll(',', '') ?? 0);
+const recorded = (page: Page, count: number): Promise<unknown> => page.waitForFunction((least) => {
+  const item = [...document.querySelectorAll('#facts div')].find((one) => one.firstElementChild!.textContent === 'Samples');
+  return Number(item?.lastElementChild!.textContent!.replaceAll(',', '') ?? 0) >= least;
+}, count);
+/** Waits for a recording with this many inputs, and not the one before it. */
+const strips = (page: Page, count: number): Promise<unknown> =>
+  page.waitForFunction((want) => document.querySelectorAll('#gutter b').length === want, count);
+async function stop(page: Page): Promise<void> {
+  await page.click('#run');
+  await page.waitForSelector('#save:enabled');
+}
+const checked = (page: Page, bank: string): Promise<number> => page.locator(`#${bank} input:checked`).count();
+const note = (page: Page): Promise<string> => page.locator('#note').innerText();
+/** Waits until the board has given the highest rate for the chosen inputs. */
+const highestRate = (page: Page, text: string): Promise<unknown> =>
+  page.waitForFunction((want) => document.querySelector('#rate option:last-child')?.textContent === want, text);
+
+// In Firefox a page that opens can take the keyboard focus from another one.
+const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
+test('the page', { concurrency }, async (t) => {
+  void t.test('INV-001, INV-002, INV-003, INV-004, INV-040, INV-041: the demo needs no board, no Web Serial and no network', async (t) => {
+    const page = await open(t, { init: 'delete Navigator.prototype.serial;' });
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await page.context().setOffline(true);
+    assert.equal(await page.evaluate(() => 'serial' in navigator), false);
+    await page.click('#demo');
+    await recorded(page, 1500);
+    assert.equal(await page.locator('#board-name').innerText(), 'Demo board');
+    assert.equal(await page.locator('#board-detail').innerText(), 'Firmware 3.10.0');
+    assert.equal(await page.locator('#simulated').innerText(), 'Simulated signals');
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], [4, 1]);
+    await stop(page);
+    const { Samples, Lost, Requested, Measured, Saved } = await facts(page);
+    assert.deepEqual({ Lost, Requested, Measured, Saved }, { Lost: 'None', Requested: '1,000 Hz', Measured: '1,000 Hz', Saved: 'No' });
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    assert.match(download.suggestedFilename(), /^daqifi-simulated-.*-1000Hz-fw3\.10\.0-missing0\.csv$/);
+    const lines = (await readFile((await download.path())!, 'utf8')).trimEnd().split('\r\n');
+    assert.equal(lines[0], 'time_s simulated,AI0 Heartbeat simulated (V),AI1 Pendulum simulated (V),AI2 Bouncing ball simulated (V),'
+      + 'AI3 Guitar string simulated (V),DIO0 Light gate simulated');
+    assert.equal(lines.length - 1, Number(Samples.replaceAll(',', '')));
+    assert.match(lines[2], /^0\.001000(,\d\.\d{4}){4},[01]$/);
+    await page.waitForSelector('#toast:visible');
+    assert.equal(await page.locator('#toast').innerText(), 'The download started.');
+    assert.equal((await facts(page)).Saved, 'Download started');
+    assert.deepEqual(requests.filter((request) => !/^(blob|data):/.test(request)), []);
+  });
+
+  void t.test('INV-040: the browser itself refuses to send anything from the page', async (t) => {
+    const page = await openDemo(t, { allowed: /Content.Security.Policy/i });
+    const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    assert.match(policy!, /default-src 'none'/);
+    const refused = await page.evaluate(() => new Promise<string>((resolve) => {
+      document.addEventListener('securitypolicyviolation', (event) => resolve(event.effectiveDirective));
+      new Image().src = 'https://example.invalid/';
+    }));
+    assert.equal(refused, 'img-src');
+  });
+
+  void t.test('INV-014, INV-062: quick clicks all count, and the rates belong to the last choice', async (t) => {
+    const page = await openDemo(t);
+    await stop(page);
+    await page.evaluate(() => {
+      for (const input of document.querySelectorAll<HTMLInputElement>('#analog input:not(:checked), #digital input:not(:checked)')) input.click();
+    });
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], [16, 16]);
+    await highestRate(page, '4,921 Hz (maximum)');
+    await page.click('[aria-label="No analog inputs"]');
+    await highestRate(page, '16,000 Hz (maximum)');
+    await page.click('[aria-label="No digital inputs"]');
+    await page.waitForSelector('#run:disabled');
+    assert.equal(await note(page), 'Choose at least one input.');
+    await page.locator('#digital .pin').nth(3).click();
+    await page.waitForSelector('#run:enabled');
+    await page.click('#run');
+    await strips(page, 1); // the recording before had five
+    await recorded(page, 500);
+    assert.deepEqual(await page.locator('#gutter b').allInnerTexts(), ['DIO3']);
+    await stop(page);
+    assert.equal((await facts(page)).Lost, 'None');
+  });
+
+  void t.test('INV-016, INV-018, INV-063: the page says what a choice costs, and locks it while it records', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 100);
+    assert.match(await note(page), /Stop to change the inputs or the rate/);
+    assert.ok(await page.locator('#rate').isDisabled());
+    assert.equal(await page.locator('#terminals input:enabled').count(), 0);
+    await stop(page);
+    assert.match(await note(page), /pulse on a digital line can be missed if it is shorter than 1 ms/);
+    const highest = await page.locator('#rate option').last().getAttribute('value');
+    await page.selectOption('#rate', highest!);
+    assert.match(await note(page), /the board pauses its own voltage and temperature checks/);
+    await page.click('#run');
+    await page.waitForFunction(() => document.querySelector('#note')!.textContent!.includes('The board paused'));
+    await stop(page);
+    const { Lost, Requested } = await facts(page);
+    assert.deepEqual([Lost, Requested], ['None', `${Number(highest).toLocaleString('en-US')} Hz`]);
+  });
+
+  void t.test('INV-031: 16 analog inputs fit on a laptop, and digital lines stay together below them', async (t) => {
+    const page = await openDemo(t);
+    await stop(page);
+    await page.click('[aria-label="All analog inputs"]');
+    await page.click('[aria-label="No digital inputs"]');
+    await highestRate(page, '4,921 Hz (maximum)');
+    await page.click('#run');
+    await strips(page, 16);
+    const hidden = (selector: string): Promise<number> =>
+      page.locator(selector).evaluate((element) => element.scrollHeight - element.clientHeight);
+    assert.equal(await page.locator('.lane').count(), 16);
+    assert.equal(await hidden('#strips'), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0);
+    await stop(page);
+    await page.click('[aria-label="All digital inputs"]');
+    await page.click('#run');
+    await page.waitForFunction(() => document.querySelectorAll('.lines .line').length === 16);
+    assert.ok(await hidden('#strips') > 0);
+    // The strips scroll. The controls, the time axis and the state of the recording do not.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0);
+    await page.mouse.move(800, 300);
+    await page.mouse.wheel(0, 2000);
+    await page.waitForFunction(() => {
+      const last = document.querySelector('.line:last-child')!.getBoundingClientRect();
+      return last.bottom <= document.querySelector('#axis')!.getBoundingClientRect().top + 1;
+    });
+    // Each name stands beside its strip: both parts of the page have the same height.
+    assert.equal(await page.evaluate(() => document.querySelector('#plot')!.clientHeight - document.querySelector('#gutter')!.clientHeight), 0);
+  });
+
+  void t.test('the reading line gives the time and each value, with the pointer and with the keys', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 2000);
+    await stop(page);
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.mouse.move(box.x + box.width - 200, box.y + 40);
+    const values = (): Promise<string[]> => page.locator('#gutter output').allInnerTexts();
+    await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
+    const [heartbeat, , , , gate] = await values();
+    assert.match(heartbeat, /^\d\.\d{3}$/);
+    assert.match(gate, /^(High|Low)$/);
+    await page.mouse.move(5, 5);
+    await page.focus('#plot');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => document.querySelector('#reading')!.textContent !== '');
+    await page.dispatchEvent('#plot', 'pointerleave'); // a browser can send it late
+    await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
+    assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts, DIO0 (High|Low)\.$/);
+  });
+
+  void t.test('a drag to the past holds the view while the recording runs on', async (t) => {
+    const page = await openDemo(t);
+    await page.click('#span label:first-of-type');
+    await recorded(page, 2500);
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 700, box.y + 40, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForSelector('#live:visible');
+    await page.mouse.move(5, 5);
+    const axis = (): Promise<string> => page.locator('#axis').evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+    await page.waitForTimeout(300);
+    const [before, held] = [await samples(page), await axis()];
+    await recorded(page, before + 500);
+    assert.equal(await axis(), held);
+    await page.click('#live');
+    await page.waitForSelector('#live', { state: 'hidden' });
+    await page.waitForTimeout(300);
+    assert.notEqual(await axis(), held);
+  });
+
+  void t.test('INV-026: a page that cannot draw, and one that is blocked for some seconds, lose nothing', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 200);
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => 0;
+      const end = performance.now() + 3000;
+      while (performance.now() < end);
+    });
+    await page.waitForTimeout(1500);
+    await stop(page);
+    const { Lost } = await facts(page);
+    assert.equal(Lost, 'None');
+    assert.ok(await samples(page) > 4500);
+  });
+
+  void t.test('INV-048, INV-049, INV-058: a full memory stops the recording, and the page says why', async (t) => {
+    const page = await openDemo(t, { query: '?memoryMB=0.1' });
+    await page.waitForSelector('#ended:visible');
+    assert.match(await page.locator('#ended').innerText(), /^The recording stopped because memory was full\. It is complete up to that moment\./);
+    await page.waitForSelector('#save:enabled');
+    const { Lost, Saved } = await facts(page);
+    assert.deepEqual([Lost, Saved], ['None', 'No']);
+    assert.equal(await page.locator('#run').innerText(), 'Start');
+  });
+
+  void t.test('INV-051: a stop by the person needs no reason', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 300);
+    await stop(page);
+    assert.ok(await page.locator('#ended').isHidden());
+  });
+
+  void t.test('INV-038, INV-041: only a finished file counts as saved', async (t) => {
+    // Stands in for the save dialog of Chrome and Edge. `answer` is what the person or the disk does.
+    const page = await openDemo(t, { init: `
+      window.answer = 'cancel';
+      window.written = '';
+      window.aborted = 0;
+      window.showSaveFilePicker = async ({ suggestedName }) => {
+        window.suggested = suggestedName;
+        if (answer === 'cancel') throw new DOMException('closed', 'AbortError');
+        return { createWritable: async () => ({
+          async write(part) {
+            if (answer === 'full' && written.length > 0) throw new DOMException('full', 'QuotaExceededError');
+            written += part;
+          },
+          async close() { window.finished = true; },
+          async abort() { aborted++; },
+        }) };
+      };` });
+    await recorded(page, 6000);
+    await stop(page);
+    const saved = async (): Promise<string> => (await facts(page)).Saved;
+
+    await page.click('#save');
+    await page.waitForFunction(() => 'suggested' in window);
+    await page.waitForSelector('#save:enabled');
+    assert.equal(await saved(), 'No');
+    assert.ok(await page.locator('#toast').isHidden());
+
+    await page.evaluate(`answer = 'full'`);
+    await page.click('#save');
+    await page.waitForSelector('#toast:visible');
+    assert.match(await page.locator('#toast').innerText(), /The disk is full.*not saved, and it is still here/);
+    assert.equal(await saved(), 'No');
+    assert.equal(await page.evaluate('aborted'), 1);
+
+    await page.evaluate(`answer = 'ok'; written = ''`);
+    await page.click('#save');
+    await page.waitForFunction(() => 'finished' in window);
+    await page.waitForSelector('#save:enabled');
+    assert.equal(await saved(), 'Yes');
+    assert.equal((await page.evaluate<string>('written')).trimEnd().split('\r\n').length - 1, await samples(page));
+  });
+
+  void t.test('the person leaves the demo and starts it again', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 300);
+    await page.click('#leave');
+    await page.waitForSelector('#demo:visible');
+    assert.ok(await page.locator('#board').isHidden());
+    await page.click('#demo');
+    await recorded(page, 300);
+  });
+
+  void t.test('the strips on the start page move as one piece, and do not change their shape', async (t) => {
+    const page = await open(t, { init: 'window.waiting = []; window.requestAnimationFrame = (draw) => waiting.push(draw);' });
+    const changed = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('#backdrop')!;
+      const { width, height } = canvas.getBoundingClientRect();
+      // A tenth of a second apart, the strips are 17 pixels apart.
+      const [before, after] = [1000, 1100].map((now) => {
+        const { waiting } = window as unknown as { waiting: FrameRequestCallback[] };
+        for (const draw of waiting.splice(0)) draw(now);
+        return canvas.getContext('2d')!.getImageData(0, 0, Math.round(width), Math.round(height));
+      });
+      let [ink, different] = [0, 0];
+      for (let y = 0; y < before.height; y++) {
+        for (let x = 40; x < before.width - 40; x++) {
+          const one = before.data[(y * before.width + x) * 4 + 3];
+          const other = after.data[(y * before.width + x - 17) * 4 + 3];
+          ink += Math.max(one, other);
+          different += Math.abs(one - other);
+        }
+      }
+      return different / ink;
+    });
+    assert.ok(changed < 0.02, `${Math.round(changed * 100)}% of the lines changed`);
+  });
+
+  void t.test('a phone shows the page without a sideways scroll, with nothing on top of something else', async (t) => {
+    const page = await openDemo(t, { viewport: { width: 360, height: 740 } });
+    await recorded(page, 300);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    const [badge, save] = [(await page.locator('#simulated').boundingBox())!, (await page.locator('#save').boundingBox())!];
+    assert.ok(badge.x + badge.width <= save.x, 'the badge is on the save button');
+  });
+});
