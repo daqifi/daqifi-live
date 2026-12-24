@@ -92,6 +92,8 @@ export interface BoardState {
   countsDiscarded?: boolean;
 }
 
+const SERIAL = 0xd0d0_0000_0000_0001n;
+
 /**
  * A Nyquist 1 at the level of its USB bytes: SCPI text in, SCPI text and protobuf frames out. It does
  * what firmware 3.10.0 does for the commands this page sends, with the same limits: a 64 KB USB ring
@@ -448,7 +450,7 @@ export class SimulatedBoard {
       .floats(29, sixteen(1)).floats(31, sixteen(1)).floats(32, sixteen(0))
       .uint32(35, 16).blob(37, [0xff, 0xff]).uint32(40, 12)
       .text(55, 'DAQIFI').uint32(56, 9760).text(57, 'Demo board')
-      .text(66, this.model).text(67, '2.0.0').text(68, this.firmware).uint64(69, 0xd0d0_0000_0000_0001n)
+      .text(66, this.model).text(67, '2.0.0').text(68, this.firmware).uint64(69, SERIAL)
       .uint32(70, STREAM_TIMER_HZ).uint32(71, ticksPerSample)
       .uint32(72, this.rate ? Math.floor((STREAM_TIMER_HZ * 1000) / Math.ceil(STREAM_TIMER_HZ / this.rate)) : 0)
       .take();
@@ -458,7 +460,7 @@ export class SimulatedBoard {
   private capabilities(): string {
     return JSON.stringify({
       schema_version: 2,
-      identity: { vendor: 'DAQiFi', model: 'Nyquist', variant: this.model.toUpperCase(), firmware_rev: this.firmware, usb: { vid: USB_VENDOR_ID, pid: USB_PRODUCT_ID, class: 'CDC' } },
+      identity: { vendor: 'DAQiFi', model: 'Nyquist', variant: this.model.toUpperCase(), serial: SERIAL.toString(16).toUpperCase(), firmware_rev: this.firmware, usb: { vid: USB_VENDOR_ID, pid: USB_PRODUCT_ID, class: 'CDC' } },
       channels: [
         ...Array.from({ length: CHANNELS }, (_, id) => ({
           id, kind: 'analog-input', unit: 'V', resolution_bits: 12, simultaneous: DEDICATED.has(id), ranges: [{ min: 0, max: 5 }],

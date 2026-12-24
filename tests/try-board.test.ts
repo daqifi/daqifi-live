@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import { type BoardState, SimulatedBoard } from '../src/sim/board.ts';
 
 /** Runs bench/try-board.ts on a pseudo-terminal with the simulated board behind it. */
-async function tryBoard(state: BoardState, args: string[] = [], lose?: RegExp): Promise<{ board: SimulatedBoard; code: number; output: string; received: string[] }> {
+async function tryBoard(state: BoardState, args: string[] = [], lose?: RegExp, unplugAfterMs = Infinity): Promise<{ board: SimulatedBoard; code: number; output: string; received: string[] }> {
   const board = new SimulatedBoard(state);
   const port = spawn('python3', [new URL('pseudo-port.py', import.meta.url).pathname], { stdio: ['pipe', 'pipe', 'pipe'] });
   const received: string[] = [];
@@ -14,7 +15,10 @@ async function tryBoard(state: BoardState, args: string[] = [], lose?: RegExp): 
     received.push(text);
     if (!lose?.test(text)) board.receive(chunk);
   });
+  let unplugAt = Infinity;
   const pump = setInterval(() => {
+    if (board.streaming && unplugAt === Infinity) unplugAt = performance.now() + unplugAfterMs;
+    if (performance.now() >= unplugAt) port.kill();
     board.run(performance.now());
     while (board.available > 0 && port.stdin.writableLength < 65_536) port.stdin.write(board.read(4096));
   }, 5);
@@ -27,11 +31,25 @@ async function tryBoard(state: BoardState, args: string[] = [], lose?: RegExp): 
   port.kill();
   return { board, code, output, received };
 }
+/** The files that a run has saved. It takes them away again. */
+function saved(output: string): Record<string, Buffer> {
+  return Object.fromEntries([...output.matchAll(/bench\/results\/(board-[\w-]+)\.(json|bin)/g)].map(([, name, kind]) => {
+    const file = new URL(`../bench/results/${name}.${kind}`, import.meta.url);
+    const bytes = readFileSync(file);
+    rmSync(file);
+    return [kind, bytes];
+  }));
+}
 
 test('the script for a real board passes every check on the simulated one, and leaves it as it was', async () => {
   const { board, code, output } = await tryBoard({ mask: 0x21, digitalPort: true, monitoring: false }, ['--seconds', '1']);
   assert.equal(code, 0, output);
   assert.equal(output.match(/^PASS/gm)?.length, 13, output);
+  assert.match(output, /13 of 13 checks passed\.\n$/);
+  // The samples file is meant for a pull request, and the reply with the highest rate has the serial number.
+  const { json, bin } = saved(output);
+  assert.ok(bin.length > 10_000);
+  for (const bytes of [json, bin]) assert.equal(/d0d0000000000001/i.test(bytes.toString('latin1')), false);
   assert.deepEqual(
     [board.settings, board.streaming],
     [{ mask: 0x21, digitalPort: true, monitoring: false, format: 0, target: 0, power: 1, echo: 1 }, false],
@@ -52,4 +70,20 @@ test('INV-010, INV-043: without every setting of the board, the script changes n
   const { board, code, output, received } = await tryBoard({ mask: 0x21, digitalPort: true }, [], /^ENAble:VOLTage:DC\?/);
   assert.match(output, /FAIL {2}the board gives all its settings: ENAble:VOLTage:DC\?/);
   assert.deepEqual([code, board.mask, received.every((line) => line.includes('?'))], [1, 0x21, true]);
+});
+
+test('INV-046: after an unplug in the middle, the script says what to do and keeps what it has', async () => {
+  const { code, output } = await tryBoard({}, ['--seconds', '1'], undefined, 400);
+  assert.match(output, /^STOP {2}The board was unplugged or restarted\. Restart the board, .* run the script again\.$/m, output);
+  assert.match(output, /The test did not run to its end\.\n$/);
+  assert.doesNotMatch(output, /\n\s+at /);
+  assert.deepEqual([code, Object.keys(saved(output))], [1, ['json', 'bin']]);
+});
+
+test('without a port, the script says so', async () => {
+  const script = spawn(process.execPath, [new URL('../bench/try-board.ts', import.meta.url).pathname, '/dev/cu.no-such-board']);
+  let output = '';
+  script.stdout.on('data', (chunk: Buffer) => (output += chunk));
+  const [code] = await once(script, 'exit') as [number];
+  assert.deepEqual([code, output], [1, 'STOP  There is no port /dev/cu.no-such-board. Check the cable, look for the name again and run the script again.\nThe test did not run to its end.\n']);
 });
