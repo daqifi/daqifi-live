@@ -4,11 +4,11 @@ pattern: translation
 swimlane: Board stream → Recording
 status: ready-to-implement
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:bfb1e8a7f6aa3b8415c472d111b6aa4edf36adea83e27788e6fc00e4ce5e04e3
-ratifiedSections: (preamble)=d2c44d8864196747; Digital readings=af9fbc6a097d54ba; Invariants=0a01ed24b3dbdf20; Loss counts=447e53668d952ce0; Scenarios=1af0e3ae6fb5f0d2; Stream contract=0a45ad6ee0d46423
+ratifiedOn: 2026-12-24
+ratifiedHash: sha256:aa95b42bc53e48c15754e0468ab0e4e8bd57931aad24e23feec691c426b714ae
+ratifiedSections: (preamble)=d2c44d8864196747; Digital readings=af9fbc6a097d54ba; Invariants=0a01ed24b3dbdf20; Loss counts=447e53668d952ce0; Scenarios=be11741a14de1c58; Stream contract=4f6152a39a9309d6
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+reviewedOn: 2026-12-24
 version: 1
 ---
 

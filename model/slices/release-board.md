@@ -4,11 +4,11 @@ pattern: state-change
 swimlane: Experimenter → Board
 status: ready-to-implement
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:65852944c40dbc80957c3025aa21ce77d8cfed3924bb68718f00ed84bfd55f88
-ratifiedSections: (preamble)=b9b0e315f592d6e3; Invariants=350d37795c993c67; Scenarios=c929eec9e991e05f; What the bench test taught=c661d9a9f53b805b
+ratifiedOn: 2026-12-24
+ratifiedHash: sha256:6230434fd74531ffa6342a38c1b7ece0a1507114ebae5a544954c5ce9af219c2
+ratifiedSections: (preamble)=b9b0e315f592d6e3; Invariants=7ab3389da80607b6; Scenarios=85f211c41e6b3346; What the bench test taught=c661d9a9f53b805b
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+reviewedOn: 2026-12-24
 version: 1
 ---
 

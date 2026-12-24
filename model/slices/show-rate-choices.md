@@ -2,13 +2,7 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Experimenter → Board
-status: ready-to-implement
-ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:a46a207546967f397455f7ab4685e52016efc8776b2b488545a86d4cf5c6d7b1
-ratifiedSections: (preamble)=fff91598c303e5d8; Invariants=ee27b92cf6191d44; Open Questions=d701b1512340136c; Scenarios=e9556f1ee50fe50e
-reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+status: draft
 version: 1
 ---
 
