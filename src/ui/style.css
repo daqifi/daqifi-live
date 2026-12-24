@@ -198,11 +198,11 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .terminals { grid-template: auto / minmax(0, 1fr); gap: 6px; }
   .bank { flex-flow: row wrap; align-items: center; }
   .bank h3 { flex-basis: 100%; padding-bottom: 1px; }
-  .pins { min-width: 0; }
-  .pins { grid-template: repeat(2, 32px) / repeat(8, 1fr); }
+  .pins { grid-template: repeat(2, 32px) / repeat(8, 1fr); min-width: 0; }
   .pin { flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 10px; }
   .pin i { width: 10px; height: 10px; }
-  .bank-all { flex-direction: column; width: 50px; }
+  .bank-all { flex: none; flex-direction: column; gap: 2px; width: 50px; }
+  .bank-all button { flex: none; }
   .chart { --names: 104px; }
   .lane, .line { grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding: 0 6px; }
   .label { display: none; }
