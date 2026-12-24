@@ -6,21 +6,20 @@ DAQiFi Live is a web page that shows the signals of a DAQiFi Nyquist 1 on USB. I
 
 ## Allow it
 
-A person can choose a board in the browser unless a policy stops that. If one does, this setting allows only DAQiFi boards, and only on this page:
+A person chooses the board in a prompt of the browser. If a policy blocks that prompt, add this address to `SerialAskForUrls`:
 
 ```json
-[
-  {
-    "devices": [{ "vendor_id": 1240, "product_id": 63380 }],
-    "urls": ["https://live.daqifi.com"]
-  }
-]
+["https://live.daqifi.com"]
 ```
 
-- Chrome: [`SerialAllowUsbDevicesForUrls`](https://chromeenterprise.google/policies/serial-allow-usb-devices-for-urls/), from version 94, on Windows, macOS, Linux and ChromeOS. On ChromeOS it applies only to affiliated users.
-- Edge: [`SerialAllowUsbDevicesForUrls`](https://learn.microsoft.com/deployedge/microsoft-edge-policies/serialallowusbdevicesforurls), on Windows and macOS.
+- [The setting in Chrome](https://chromeenterprise.google/policies/serial-ask-for-urls/), from version 86, on Windows, macOS, Linux and ChromeOS.
+- [The setting in Edge](https://learn.microsoft.com/deployedge/microsoft-edge-policies/serialaskforurls).
 
-It has priority over `DefaultSerialGuardSetting` and `SerialBlockedForUrls`. The person then sees no question from the browser. As an alternative, put the address in `SerialAskForUrls`. The person then chooses the board in the browser.
+Take the address out of `SerialBlockedForUrls` if it is there, because that setting has priority.
+
+The prompt of this page lists only devices with the USB vendor 1240 and the product 63380. The person still chooses one.
+
+**`SerialAllowUsbDevicesForUrls` is not enough.** It gives a page the devices without a prompt, but it does not unblock the prompt, and this page always asks with the prompt.
 
 ## What it does
 
