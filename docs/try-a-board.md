@@ -2,7 +2,7 @@
 
 **Part 1 has passed with one real board. Nobody has done part 2 yet**, so you make the first try of it. It takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
 
-**Your board and its SD card are safe.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
+**Your board and its SD card are safe if no other program uses the board.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
 
 You need:
 
@@ -10,7 +10,7 @@ You need:
 - a Mac or a Linux computer with Node.js 24 and Chrome
 - a wire, to connect an input to a 3.3 V pin and to ground
 
-Close the DAQiFi app and every other program that uses the board.
+**Nothing else may use the board, over USB or over WiFi, until step 10 of part 2.** Close the DAQiFi app and every other program, on other computers and phones too. The page looks at the board right before each start, but a command that arrives in the few milliseconds after that look can still turn SD logging on. The stream then [writes over the last recording on the card](evidence.md#another-program-between-the-check-and-the-start).
 
 **Restart the board** means this, here and in each message: pull the USB cable. If a light is still on, the board has a battery. Hold its button for two seconds, until the light goes out. Plug the cable in and wait ten seconds.
 

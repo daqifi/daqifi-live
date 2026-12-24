@@ -466,6 +466,54 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     }
   });
 
+  it('INV-008, INV-009, INV-014: a change by another program right before the start stops it', async () => {
+    const changes: [string, (board: SimulatedBoard) => unknown][] = [
+      ['SD logging', (board) => another(board, TO_CARD[0])],
+      ['the inputs', (board) => another(board, 'ENAble:VOLTage:DC 2')],
+      ['the target', (board) => another(board, TO_WIFI[0])],
+      ['the format', (board) => another(board, 'SYSTem:STReam:FORmat 2')],
+      ['the monitoring', (board) => another(board, 'CONFigure:ADC:OBDiag 0')],
+      ['a stream', (board) => another(board, ...TO_WIFI)],
+      ['the digital port', (board) => another(board, 'DIO:PORt:ENAble 1')],
+    ];
+    // After the page looked at most of the settings, and before its last question.
+    for (const moment of [/^DIO:PORt:ENAble\?/, /StreamData\?.*DC\?/]) {
+      for (const [name, change] of changes) {
+        const { session, board, link } = await connect({ mask: 1 });
+        await session.choose({ analog: 1, digital: 0 });
+        session.requestedHz = 100;
+        await session.start();
+        await session.stop();
+        const { recording } = session;
+        const starts = (): number => link.sent.filter((command) => command.includes('StartStreamData')).length;
+        link.before(moment, () => change(board));
+        if (name === 'the digital port' && moment.source.startsWith('^')) {
+          await session.start({ replaceUnsaved: true }); // the page saw it, and put it right
+          await session.stop();
+          assert.deepEqual([board.digitalPort, session.recording!.setup.digital.length], [false, 0]);
+        } else {
+          await assert.rejects(session.start({ replaceUnsaved: true }), /Another program (changed the settings of|started a stream on) this board/, name);
+          assert.deepEqual([starts(), session.recording === recording, session.phase], [1, true, 'idle'], name);
+          if (name === 'a stream') another(board, 'SYSTem:StopStreamData');
+          await session.start({ replaceUnsaved: true });
+        }
+        assert.deepEqual([board.sdLogging, board.mask, board.target, session.recording!.setup.analog[0].name], [false, 1, 0, 'AI0'], name);
+        await session.release();
+      }
+    }
+  });
+
+  it('INV-008: without a whole answer to the last question, there is no start', async () => {
+    const { session, board, link } = await connect({ mask: 1 });
+    await session.choose({ analog: 1, digital: 0 });
+    link.lose = /StreamData\?.*DC\?/;
+    await assert.rejects(session.start(), /did not confirm its settings/);
+    assert.deepEqual([board.streaming, session.recording, link.sent.some((command) => command.includes('StartStreamData'))], [false, null, false]);
+    link.lose = null;
+    await session.start();
+    await session.release();
+  });
+
   it('INV-009: a stop that was not confirmed is tried again only for the stream of the page', async () => {
     for (const lines of [null, TO_CARD, TO_WIFI, [TO_CARD[0], 'SYSTem:STReam:INTerface 3', TO_CARD[2]]]) {
       for (const next of ['start', 'choose', 'release'] as const) {

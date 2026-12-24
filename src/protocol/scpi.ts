@@ -46,6 +46,12 @@ export const Scpi = {
  */
 export const STREAM_QUESTION = [Scpi.streamState, Scpi.targetState, Scpi.sdLoggingState, Scpi.echoState].join(';:');
 
+/**
+ * The last question before a start: everything that the recording depends on, in one line. The answer is one line
+ * too, such as `0;0;0;-1;0;1;15;0`. A stream that runs makes the board refuse a part of it.
+ */
+export const START_QUESTION = [STREAM_QUESTION, Scpi.formatState, Scpi.monitoringState, Scpi.analogState, Scpi.digitalPortState].join(';:');
+
 export interface StreamAnswer {
   streaming: boolean;
   target: number;

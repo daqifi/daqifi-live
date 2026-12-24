@@ -1,5 +1,5 @@
 import { FrameDecoder } from '../protocol/frames.ts';
-import { Scpi, STREAM_QUESTION, type StreamAnswer, findStreamAnswer, parseStats, scpiError } from '../protocol/scpi.ts';
+import { Scpi, START_QUESTION, STREAM_QUESTION, type StreamAnswer, findStreamAnswer, parseStats, scpiError } from '../protocol/scpi.ts';
 import { type BoardStatus, voltsPerCode } from '../protocol/status.ts';
 import { type Release, type Transport, TransportError } from '../transport/transport.ts';
 import { type AvailableInputs, availableMask, channelsOf, type Choice, INPUT_COUNT, sendsDigitalInTime, UNAVAILABLE } from './inputs.ts';
@@ -220,8 +220,7 @@ export class Session {
     // needs SD logging, and that stays off.
     this.found.set('target', 0);
     const sdLoggingFound = (await this.ask(Scpi.sdLoggingState, isNumber)) === '1';
-    // An error that another program left would look like the answer to the first change.
-    for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);
+    await this.clearErrors();
     await this.write('echo', -1);
     if (!(await this.turnSdLoggingOff(sdLoggingFound))) throw new RefusalError('SD logging still on');
     if (this.found.get('power') === 0) {
@@ -232,6 +231,11 @@ export class Session {
     }
     await this.confirm('format', 0);
     await this.confirm('target', 0);
+  }
+
+  /** An old error would look like the answer to the next change. */
+  private async clearErrors(): Promise<void> {
+    for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);
   }
 
   /**
@@ -252,6 +256,7 @@ export class Session {
   /**
    * Another program can have used the board since the page connected, over WiFi for example. So each start looks
    * again: nothing may stream, SD logging must be off, and the board must have the inputs that the page names.
+   * It puts right what it can.
    */
   private async prepareStart(): Promise<void> {
     const now = await this.askForStream(STOP_MS);
@@ -260,13 +265,42 @@ export class Session {
     if (now.sdLogging !== false && !(await this.turnSdLoggingOff(true))) {
       throw new TransportError('The SD card of the board is busy. Wait one minute, then start again.');
     }
-    if (this.monitoringUnconfirmed && this.monitoringFound) await this.resumeMonitoring();
     const { analog, digital } = this.choice;
-    const wanted: [Setting, number][] = [['target', 0], ['format', 0], ['analog', analog]];
-    if (this.written.has('digital')) wanted.push(['digital', digital !== 0 ? 1 : 0]);
+    const wanted: [Setting, number][] = [
+      ['echo', -1], ['target', 0], ['format', 0], ['monitoring', this.monitoringFound ? 1 : 0], ['analog', analog], ['digital', digital !== 0 ? 1 : 0],
+    ];
     for (const [setting, value] of wanted) {
       if (Number(await this.ask(SETTINGS[setting].query, isNumber)) !== value) await this.confirm(setting, value);
+      if (setting === 'monitoring') this.monitoringUnconfirmed = false;
     }
+    await this.checkDigitalLines();
+  }
+
+  /** The board sends 0 for a line that it no longer reads, with no mark. That would look like a real low. */
+  private async checkDigitalLines(): Promise<void> {
+    const gone: string[] = [];
+    for (const line of channelsOf(this.choice.digital)) {
+      let reason = await this.askForLine(line);
+      if (reason === UNAVAILABLE.silent) reason = await this.askForLine(line); // one answer can be lost
+      this.available.digital[line] = reason;
+      if (reason !== null) gone.push(`DIO${line} cannot be recorded now (${reason}).`);
+    }
+    if (gone.length > 0) throw new TransportError(`${gone.join(' ')} Check the inputs, then start again.`);
+  }
+
+  /**
+   * The last look, with nothing between it and the start. The firmware runs the commands from USB and from WiFi in
+   * two tasks, so another program can still get in between the answer and the start. Only a person can rule that out.
+   */
+  private async checkStart(monitoringPaused: boolean): Promise<void> {
+    const { analog, digital } = this.choice;
+    const monitoring = this.monitoringFound && !monitoringPaused;
+    const answer = await this.ask(START_QUESTION, (line) => /^[01];/.test(line)).catch((error: unknown) => {
+      if (!(error instanceof TransportError) || this.isClosed()) throw error;
+      throw new TransportError('The board did not confirm its settings, so nothing was started. Try again.');
+    });
+    if (answer.startsWith('1')) throw new TransportError(TAKEN);
+    if (answer !== `0;0;0;-1;0;${monitoring ? 1 : 0};${analog};${digital !== 0 ? 1 : 0}`) throw new TransportError(CHANGED);
   }
 
   /** Tries until it worked, with a pause between two tries. False = it did not work in this time. */
@@ -419,9 +453,18 @@ export class Session {
     // With a port that another program left on, the board would send and count digital readings that nobody chose.
     if (availableMask(this.available.digital) !== 0 || this.found.get('digital') !== 0) await this.confirm('digital', digital !== 0 ? 1 : 0);
     if (analog === 0 && digital === 0) return null;
-    await this.write('monitoring', 0);
-    const paused = await this.readHighestRate();
-    await this.write('monitoring', this.monitoringFound ? 1 : 0);
+    // Each limit belongs to a state of the monitoring, so the board has to confirm that state first.
+    let paused: number | null;
+    try {
+      await this.confirm('monitoring', 0);
+      paused = await this.readHighestRate();
+    } finally {
+      if (this.monitoringFound) await this.resumeMonitoring();
+    }
+    if (this.isClosed()) throw new TransportError(LOST);
+    if (this.monitoringUnconfirmed) {
+      throw new TransportError('The board did not confirm that its voltage and temperature checks are on again. Choose the inputs again.');
+    }
     const monitored = this.monitoringFound ? await this.readHighestRate() : paused;
     if (paused !== null && monitored !== null) return { paused, monitored };
     this.limitUnknown = true;
@@ -448,19 +491,20 @@ export class Session {
       return;
     }
     const reasons: (string | null)[] = [];
-    for (let line = 0; line < INPUT_COUNT; line++) {
-      // The queue answers after the query, so its reply also tells that the query has none.
-      this.lines = [];
-      await this.send(`${Scpi.digitalDirection(line)}\r\n${Scpi.nextError}`);
-      const answered = await this.until(() => this.lines.some(isError), LINE_REPLY_MS);
-      const direction = this.lines.find(isFlag);
-      const refused = answered && scpiError(this.lines.find(isError)!)!.code !== 0;
-      reasons.push(
-        refused ? UNAVAILABLE.owned : direction === undefined ? UNAVAILABLE.silent : direction === '1' ? UNAVAILABLE.output : null,
-      );
-      if (!answered) await this.untilQuiet(REPLY_MS);
-    }
+    for (let line = 0; line < INPUT_COUNT; line++) reasons.push(await this.askForLine(line));
     this.available.digital = reasons;
+  }
+
+  /** Why the board cannot record this digital line now, or null if it can. */
+  private async askForLine(line: number): Promise<string | null> {
+    // The queue answers after the query, so its reply also tells that the query has none.
+    this.lines = [];
+    await this.send(`${Scpi.digitalDirection(line)}\r\n${Scpi.nextError}`);
+    const answered = await this.until(() => this.lines.some(isError), LINE_REPLY_MS);
+    const direction = this.lines.find(isFlag);
+    const refused = answered && scpiError(this.lines.find(isError)!)!.code !== 0;
+    if (!answered) await this.untilQuiet(REPLY_MS);
+    return refused ? UNAVAILABLE.owned : direction === undefined ? UNAVAILABLE.silent : direction === '1' ? UNAVAILABLE.output : null;
   }
 
   // --- recording ----------------------------------------------------------------------------------
@@ -479,8 +523,9 @@ export class Session {
       if (this.mayStillStream) await this.endOldStream();
       await this.prepareStart();
       const pause = this.pausesMonitoring(this.requestedHz);
-      if (pause) await this.write('monitoring', 0);
       try {
+        if (pause) await this.confirm('monitoring', 0);
+        await this.checkStart(pause);
         await this.startStream(this.newRecording(pause));
       } catch (error) {
         if (pause && !this.mayStillStream) await this.resumeMonitoring();
@@ -492,7 +537,12 @@ export class Session {
         this.watchStream(this.recording!);
       }
     } catch (error) {
-      if (this.phase === 'starting') this.phase = 'idle';
+      if (this.phase === 'starting') {
+        if (this.reading === 'text') await this.clearErrors().catch(() => {}); // from questions that a running stream refused
+        this.phase = 'idle';
+        // A line that is not available any more leaves the choice, and the rates change with it.
+        if (this.choice.digital & ~availableMask(this.available.digital)) await this.choose(this.choice).catch(() => {});
+      }
       throw error;
     } finally {
       this.options.onChange?.();
@@ -822,6 +872,7 @@ type StreamEnd = 'stopped' | 'unconfirmed' | 'taken';
 const isOurs = (now: StreamAnswer): boolean => now.target === 0 && now.sdLogging === false;
 const CAN_STREAM = 'It can still be streaming. Look if another program uses it. If none does, unplug it and plug it in again.';
 const TAKEN = 'Another program started a stream on this board. Stop it there and start again. Or disconnect and connect again, and the page asks what to do.';
+const CHANGED = 'Another program changed the settings of this board, so nothing was started. Close that program, then start again.';
 const LOST = 'The connection to the board was lost.';
 const isNumber = (line: string): boolean => /^-?\d+$/.test(line);
 const isFlag = (line: string): boolean => line === '0' || line === '1';

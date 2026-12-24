@@ -253,7 +253,70 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.release();
   });
 
+  it('INV-059, INV-064: a digital line that the board lost after the connection is not recorded as low', async () => {
+    for (const [field, reason] of [['owned', 'in use on the board'], ['outputs', 'set as an output'], ['silent', 'no answer from the board']] as const) {
+      for (const analog of [1, 0]) {
+        const state: BoardState = {};
+        const { session, link, board } = await connect(state);
+        await session.choose({ analog, digital: 1 << 14 });
+        await session.start();
+        await session.stop();
+        const { recording } = session;
+        state[field] = 1 << 14;
+        await assert.rejects(session.start({ replaceUnsaved: true }), new RegExp(`DIO14 cannot be recorded now \\(${reason}\\)`));
+        assert.equal(session.recording, recording, 'the recording from before stays');
+        assert.equal(link.sent.filter((command) => command.includes('StartStreamData')).length, 1);
+        assert.deepEqual([session.available.digital[14], session.available.digital[13]], [reason, null]);
+        assert.deepEqual([session.choice, session.phase, board.streaming], [{ analog, digital: 0 }, 'idle', false]);
+        if (analog === 0) assert.equal(session.limits, null);
+        else {
+          await session.start({ replaceUnsaved: true });
+          assert.equal(session.recording!.setup.digital.length, 0);
+        }
+        await session.release();
+      }
+    }
+  });
+
+  it('INV-059: one lost answer does not take a digital line away', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 1 << 14 });
+    let lost = 0;
+    link.lose = { test: (command) => command.includes('DIRection? 14') && lost++ === 0 };
+    await session.start();
+    assert.deepEqual([lost, session.recording!.setup.digital.length], [2, 1]);
+    await session.release();
+  });
+
   // --- rate and start ---
+  it('INV-018, INV-053: a rate limit counts only after the board confirmed each change of its monitoring', async () => {
+    for (const lost of [/OBDiag 1$/, /OBDiag 0$/]) {
+      const { session, link, board } = await connect();
+      link.lose = lost;
+      await assert.rejects(session.choose({ analog: 0b1111, digital: 0 }), /voltage and temperature checks/);
+      assert.deepEqual([session.limits, session.limitUnknown, session.monitoringUnconfirmed], [null, true, lost.source.includes('1')]);
+      await assert.rejects(session.start(), /did not confirm the inputs/);
+      link.lose = null;
+      await session.choose({ analog: 0b1111, digital: 0 });
+      assert.deepEqual([session.limits, session.monitoringUnconfirmed, board.monitoring], [{ monitored: 5713, paused: 8979 }, false, true]);
+      await session.release();
+      assert.equal(board.monitoring, true);
+    }
+  });
+
+  it('INV-018, INV-053: the same if one command is lost and the next ones arrive', async () => {
+    const { session, link, board } = await connect();
+    let lost = 0;
+    link.lose = { test: (command) => command === 'CONFigure:ADC:OBDiag 1' && lost++ === 0 };
+    await assert.rejects(session.choose({ analog: 0b1111, digital: 0 }), /voltage and temperature checks/);
+    await session.choose({ analog: 0b1111, digital: 0 });
+    session.requestedHz = 100;
+    await session.start();
+    await session.stop();
+    assert.deepEqual([session.limits, board.monitoring], [{ monitored: 5713, paused: 8979 }, true]);
+    await session.release();
+  });
+
   it('INV-053: monitoring pauses only for a rate that needs it, INV-036: and is on again after the stop', async () => {
     const { session, board } = await connect();
     await session.choose({ analog: 0b1111, digital: 0 });

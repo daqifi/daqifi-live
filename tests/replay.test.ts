@@ -40,12 +40,13 @@ const CONNECT: Step[] = [
 ];
 const CHOOSE: Step[] = [
   ...change('ENAble:VOLTage:DC', 1), ...change('DIO:PORt:ENAble', 0),
-  ...taken('CONFigure:ADC:OBDiag 0'), plain('CONFigure:CAPabilities:JSON?', withRate(12_941)),
-  ...taken('CONFigure:ADC:OBDiag 1'), plain('CONFigure:CAPabilities:JSON?', withRate(8_000)),
+  ...change('CONFigure:ADC:OBDiag', 0), plain('CONFigure:CAPabilities:JSON?', withRate(12_941)),
+  ...change('CONFigure:ADC:OBDiag', 1), plain('CONFigure:CAPabilities:JSON?', withRate(8_000)),
 ];
 const BEGIN: Step[] = [
-  plain(QUESTION, '0;0;0;-1'), plain('SYSTem:STReam:INTerface?', '0'), plain('SYSTem:STReam:FORmat?', '0'),
-  plain('ENAble:VOLTage:DC?', '1'), plain('DIO:PORt:ENAble?', '0'),
+  plain(QUESTION, '0;0;0;-1'), plain('SYSTem:ECHO?', '-1'), plain('SYSTem:STReam:INTerface?', '0'), plain('SYSTem:STReam:FORmat?', '0'),
+  plain('CONFigure:ADC:OBDiag?', '1'), plain('ENAble:VOLTage:DC?', '1'), plain('DIO:PORt:ENAble?', '0'),
+  plain(`${QUESTION};:SYSTem:STReam:FORmat?;:CONFigure:ADC:OBDiag?;:ENAble:VOLTage:DC?;:DIO:PORt:ENAble?`, '0;0;0;-1;0;1;1;0'),
 ];
 const RELEASE: Step[] = [
   plain('ENAble:VOLTage:DC?', '1'), ...change('ENAble:VOLTage:DC', 0), plain('DIO:PORt:ENAble?', '0'), plain('CONFigure:ADC:OBDiag?', '1'),
