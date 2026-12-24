@@ -117,6 +117,9 @@ export class Session {
       streaming: (on) => {
         this.streaming = on;
       },
+      answer: (now) => {
+        this.answer = now;
+      },
     });
   }
 
@@ -257,6 +260,7 @@ export class Session {
     if (now.sdLogging !== false && !(await this.turnSdLoggingOff(true))) {
       throw new TransportError('The SD card of the board is busy. Wait one minute, then start again.');
     }
+    if (this.monitoringUnconfirmed && this.monitoringFound) await this.resumeMonitoring();
     const { analog, digital } = this.choice;
     const wanted: [Setting, number][] = [['target', 0], ['format', 0], ['analog', analog]];
     if (this.written.has('digital')) wanted.push(['digital', digital !== 0 ? 1 : 0]);
@@ -518,12 +522,10 @@ export class Session {
     if (this.isClosed()) throw new TransportError(LOST);
     // No sample: the board refused, and its error queue says why. A stream to somewhere else is not from this page.
     this.target = null;
-    const now = await this.askForStream(ANSWER_MS);
-    if (now?.streaming && (now.target !== 0 || now.sdLogging !== false)) throw new TransportError(TAKEN);
-    this.decoder.reset('samples'); // the start can still be on its way, so the stop goes out in any case
-    this.reading = 'samples';
-    this.mayStillStream = !(await this.stopStream());
-    if (this.mayStillStream) throw new TransportError('The board sent no samples and did not confirm the stop. It can still be streaming.');
+    const end = await this.stopStream();
+    this.mayStillStream = end === 'unconfirmed';
+    if (end === 'taken') throw new TransportError(TAKEN);
+    if (this.mayStillStream) throw new TransportError(`The board sent no samples and did not confirm the stop. ${CAN_STREAM}`);
     const refusal = scpiError(await this.ask(Scpi.nextError, isError))!;
     throw new TransportError(refusal.code === 0
       ? 'The board accepted the start but sent no samples.'
@@ -550,12 +552,13 @@ export class Session {
       if (++looks < allowed) return;
       if (!recording.silent) {
         recording.silent = true;
-        this.streaming = null;
+        this.answer = null;
         this.options.onChange?.();
       }
       if (this.decoder.endsWithReply) this.decoder.finish();
-      if (this.streaming === false) void this.stop('The board stopped sending samples. Another program can have stopped it.');
-      else if ((looks - allowed) % WATCHES_PER_QUESTION === 0) void this.trySend(Scpi.streamState);
+      const now = this.answer;
+      if (now && !(now.streaming && isOurs(now))) void this.stop('The board stopped sending samples. Another program can have stopped it.');
+      else if ((looks - allowed) % WATCHES_PER_QUESTION === 0) void this.trySend(STREAM_QUESTION);
     }, WATCH_MS);
   }
 
@@ -574,44 +577,59 @@ export class Session {
     clearInterval(this.watch);
     this.phase = 'stopping';
     this.options.onChange?.();
-    const stopped = await this.stopStream((ended) => {
-      if (ended) this.decoder.finish(); // else the last message is not cut off: more of it comes
-      recording.end(reason);
+    const end = await this.stopStream((how) => {
+      if (how === 'stopped') this.decoder.finish(); // else the last message is not cut off: more of it comes
+      recording.end(how === 'taken' ? 'Another program started its own stream on this board.' : reason);
       this.target = null;
     });
-    this.mayStillStream = !stopped;
+    const stopped = end === 'stopped';
+    this.mayStillStream = end === 'unconfirmed';
     const { dropped, discarded, due } = stopped ? await this.readBoardCounts(recording) : NO_COUNTS;
     recording.boardDropped = dropped;
     recording.compare(due);
     // A full memory ends the recording before the board stops, so that rest is not a part of it.
     if (!recording.memoryFull) recording.discardedAtStop = discarded;
     if (stopped && recording.setup.monitoringPaused) await this.resumeMonitoring();
+    if (end === 'taken' && recording.setup.monitoringPaused) this.monitoringUnconfirmed = true; // the next start does it
     if (!this.isClosed()) this.phase = 'idle';
   }
 
   /**
-   * Stops the board, and asks right behind it whether it streams. The board sends its last sample before it
-   * answers, so the answer ends the stream. A silence cannot show that: at 1 Hz it is normal, and a page that
-   * hangs sees one too. `onEnd` runs when no more samples are read.
+   * Stops the stream of this page, and asks right behind it whether the board streams. The board sends its last
+   * sample before it answers, so the answer ends the stream. A silence cannot show that: at 1 Hz it is normal, and
+   * a page that hangs sees one too. `onEnd` runs when no more samples are read.
+   *
+   * Another program can have taken over the board. So this is the only place that stops a stream after the page has
+   * connected, and it asks first. Without an answer it stops nothing.
    */
-  private async stopStream(onEnd?: (stopped: boolean) => void): Promise<boolean> {
-    this.streaming = null;
-    this.decoder.expectAnswer();
-    let sent = await this.trySend(`${Scpi.stop}\r\n${Scpi.streamState}`);
-    // Rounds and not a time, so that a page that hangs still reads what waited meanwhile.
-    for (let round = 1, silent = 0; sent && this.streaming === null && round <= STOP_MS / QUIET_MS && !this.isClosed(); round++) {
-      const before = this.chunks;
-      if (await this.until(() => this.streaming !== null, QUIET_MS)) break;
-      silent = this.chunks === before ? silent + 1 : 0;
-      if (silent > 0 && this.decoder.endsWithReply) this.decoder.finish();
-      else if (silent > 0 && silent % 5 === 0) sent = await this.trySend(Scpi.streamState); // the answer was lost
+  private async stopStream(onEnd?: (end: StreamEnd) => void): Promise<StreamEnd> {
+    this.answer = null;
+    await this.askInStream(STREAM_QUESTION, STREAM_QUESTION, () => this.answer !== null);
+    const now = this.answer as StreamAnswer | null;
+    this.streaming = now?.streaming ?? null;
+    if (now?.streaming && isOurs(now)) {
+      this.streaming = null;
+      await this.askInStream(`${Scpi.stop}\r\n${Scpi.streamState}`, Scpi.streamState, () => this.streaming !== null);
     }
-    const stopped = this.streaming === false;
-    if (stopped) await this.untilQuiet(REPLY_MS);
-    onEnd?.(stopped);
-    this.reading = stopped ? 'text' : 'nothing';
+    const end = now?.streaming && !isOurs(now) ? 'taken' : this.streaming === false ? 'stopped' : 'unconfirmed';
+    const quiet = end !== 'unconfirmed' && await this.untilQuiet(REPLY_MS);
+    onEnd?.(end);
+    this.reading = end === 'stopped' || quiet ? 'text' : 'nothing';
     this.clearText();
-    return stopped;
+    return end;
+  }
+
+  /** Asks between the samples, which the page still takes. `again` is for an answer that was lost. */
+  private async askInStream(question: string, again: string, arrived: () => boolean): Promise<void> {
+    this.decoder.expectAnswer();
+    let sent = await this.trySend(question);
+    // Rounds and not a time, so that a page that hangs still reads what waited meanwhile.
+    for (let round = 1; sent && !arrived() && round <= STOP_MS / QUIET_MS && !this.isClosed(); round++) {
+      const before = this.chunks;
+      if (await this.until(arrived, QUIET_MS)) return;
+      if (this.chunks === before && this.decoder.endsWithReply) this.decoder.finish();
+      else if (round % 5 === 0) sent = await this.trySend(again);
+    }
   }
 
   /** The board's own counts for the last stream. Null for a count that did not arrive as a number: it is not zero. */
@@ -648,8 +666,10 @@ export class Session {
   private async endOldStream(): Promise<void> {
     this.reading = 'samples';
     this.decoder.reset('samples');
-    if (!(await this.stopStream())) throw new TransportError('The board did not confirm the stop. It can still be streaming.');
+    const end = await this.stopStream();
+    if (end === 'unconfirmed') throw new TransportError(`The board did not confirm the stop. ${CAN_STREAM}`);
     this.mayStillStream = false;
+    if (end === 'taken') throw new TransportError(TAKEN);
     if (this.monitoringFound) await this.resumeMonitoring();
   }
 
@@ -795,6 +815,11 @@ interface BoardCounts {
   due: number | null;
 }
 const NO_COUNTS: BoardCounts = { dropped: null, discarded: null, due: null };
+/** How a stream of this page ended. `taken` = the board now streams for another program, and that goes on. */
+type StreamEnd = 'stopped' | 'unconfirmed' | 'taken';
+/** The page streams to USB, with SD logging off. Any other stream is from another program. */
+const isOurs = (now: StreamAnswer): boolean => now.target === 0 && now.sdLogging === false;
+const CAN_STREAM = 'It can still be streaming. Look if another program uses it. If none does, unplug it and plug it in again.';
 const TAKEN = 'Another program started a stream on this board. Stop it there and start again. Or disconnect and connect again, and the page asks what to do.';
 const LOST = 'The connection to the board was lost.';
 const isNumber = (line: string): boolean => /^-?\d+$/.test(line);
