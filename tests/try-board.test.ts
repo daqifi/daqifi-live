@@ -82,7 +82,8 @@ test('INV-010, INV-043: without every setting of the board, the script changes n
 });
 
 test('INV-046: after an unplug in the middle, the script says what to do and keeps what it has', async () => {
-  const { code, output } = await tryBoard({}, ['--seconds', '1'], undefined, 400);
+  // Late enough for the first samples to arrive on a busy computer too. Before them, there is nothing to keep.
+  const { code, output } = await tryBoard({}, ['--seconds', '1'], undefined, 1500);
   assert.match(output, /^STOP {2}The board was unplugged or restarted\. Restart the board, .* run the script again\.$/m, output);
   assert.match(output, /The test did not run to its end\.\n$/);
   assert.doesNotMatch(output, /\n\s+at /);
