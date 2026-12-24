@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { after, before, test, type TestContext } from 'node:test';
 import { build } from 'esbuild';
 import * as playwright from 'playwright-core';
@@ -667,7 +668,7 @@ test('the page', { concurrency }, async (t) => {
     const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: '4273' }, stdio: ['ignore', 'pipe', 'inherit'] });
     t.after(() => server.kill());
     await once(server.stdout, 'data');
-    const page = await openWithBoard(t, {}, { allowed: /frame-ancestors|Refused to|X-Frame|cross-origin/i });
+    const page = await openWithBoard(t, {}, { allowed: /frame-ancestors/i });
     await page.goto('http://localhost:4273/');
     await connect(page);
     await page.click('#run');
@@ -677,12 +678,17 @@ test('the page', { concurrency }, async (t) => {
     await page.goto('http://localhost:4273/');
     await page.click('#demo'); // its simulated board runs in a worker
     await recorded(page, 100);
-    await page.route('http://other.example/', (route) => route.fulfill({ contentType: 'text/html', body: '<iframe src="http://localhost:4273/"></iframe>' }));
+    // Another address that shows a frame: without our header the page would be in it.
+    const other = createServer((request, response) => {
+      const own = request.url === '/own';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(own ? '<p id="own">' : '<iframe src="/own"></iframe><iframe src="http://localhost:4273/"></iframe>');
+    }).listen(4274, '127.0.0.1');
+    t.after(() => other.close());
     page.once('dialog', (question) => void question.accept());
-    await page.goto('http://other.example/');
+    await page.goto('http://127.0.0.1:4274/');
+    await page.frameLocator('iframe').first().locator('#own').waitFor({ state: 'attached' });
     await page.waitForTimeout(500);
-    const inside = await Promise.all(page.frames().slice(1).map((frame) => frame.locator('#demo').count().catch(() => 0)));
-    assert.deepEqual(inside.filter((count) => count > 0), []);
+    assert.equal(await page.frameLocator('iframe').last().locator('#demo').count(), 0);
   });
 
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
