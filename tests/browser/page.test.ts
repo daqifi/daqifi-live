@@ -45,6 +45,9 @@ const recorded = (page: Page, count: number): Promise<unknown> => page.waitForFu
   const item = [...document.querySelectorAll('#facts div')].find((one) => one.firstElementChild!.textContent === 'Samples');
   return Number(item?.lastElementChild!.textContent!.replaceAll(',', '') ?? 0) >= least;
 }, count);
+/** Waits for a recording with this many inputs, and not the one before it. */
+const strips = (page: Page, count: number): Promise<unknown> =>
+  page.waitForFunction((want) => document.querySelectorAll('#gutter b').length === want, count);
 async function stop(page: Page): Promise<void> {
   await page.click('#run');
   await page.waitForSelector('#save:enabled');
@@ -112,6 +115,7 @@ test('the page', { concurrency: process.env.CI ? 2 : 4 }, async (t) => {
     await page.locator('#digital .pin').nth(3).click();
     await page.waitForSelector('#run:enabled');
     await page.click('#run');
+    await strips(page, 1); // the recording before had five
     await recorded(page, 500);
     assert.deepEqual(await page.locator('#gutter b').allInnerTexts(), ['DIO3']);
     await stop(page);
@@ -143,7 +147,7 @@ test('the page', { concurrency: process.env.CI ? 2 : 4 }, async (t) => {
     await page.click('[aria-label="No digital inputs"]');
     await highestRate(page, '4,921 Hz (maximum)');
     await page.click('#run');
-    await recorded(page, 500);
+    await strips(page, 16);
     const hidden = (selector: string): Promise<number> =>
       page.locator(selector).evaluate((element) => element.scrollHeight - element.clientHeight);
     assert.equal(await page.locator('.lane').count(), 16);
