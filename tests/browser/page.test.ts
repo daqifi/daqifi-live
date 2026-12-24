@@ -694,8 +694,8 @@ test('the page', { concurrency }, async (t) => {
     page.once('dialog', (question) => void question.accept());
     await page.goto('http://127.0.0.1:4274/');
     await page.frameLocator('iframe').first().locator('#own').waitFor({ state: 'attached' });
-    await page.waitForTimeout(500);
-    assert.equal(await page.frameLocator('iframe').last().locator('#demo').count(), 0);
+    // Firefox gives no answer at all from a frame that it blocks.
+    await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
   });
 
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
