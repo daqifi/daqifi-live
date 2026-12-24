@@ -237,6 +237,18 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForSelector('#live', { state: 'hidden' });
     await page.waitForTimeout(300);
     assert.notEqual(await axis(), held);
+    // A longer window than the recording up to there shows the recording from its start, and no empty strips before it.
+    await stop(page);
+    await page.locator('#plot').focus();
+    for (let i = 0; i < 40; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await page.click('#span label:nth-of-type(2)');
+    await page.locator('#plot').focus();
+    await page.keyboard.press('ArrowRight'); // the reading line is on the axis too
+    await page.waitForTimeout(100);
+    const wide = await axis();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.waitForTimeout(100);
+    assert.equal(await axis(), wide, 'the window was at the start already');
   });
 
   void t.test('INV-026: a page that cannot draw, and one that is blocked for some seconds, lose nothing', async (t) => {
@@ -262,6 +274,34 @@ test('the page', { concurrency }, async (t) => {
     const { Lost, Saved } = await facts(page);
     assert.deepEqual([Lost, Saved], ['None', 'No']);
     assert.equal(await page.locator('#run').innerText(), 'Start');
+  });
+
+  void t.test('INV-050: a stop by the person while a full memory stops the recording is the same stop', async (t) => {
+    const page = await openWithBoard(t, {}, { query: '?memoryMB=0.1' });
+    await connect(page);
+    await page.locator('#rate').selectOption('5000');
+    // The person clicks as soon as the recording stops by itself.
+    await page.evaluate(() => new MutationObserver((_, observer) => {
+      if (document.querySelector('#ended')!.textContent === '') return;
+      observer.disconnect();
+      document.querySelector<HTMLElement>('#run')!.click();
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }));
+    await page.click('#run');
+    await page.waitForSelector('#save:enabled');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#dialog').isVisible(), false);
+    assert.equal((await facts(page)).Saved, 'No');
+  });
+
+  void t.test('a double click on Start starts, and does not stop', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.dblclick('#run', { delay: 60 });
+    await recorded(page, 200);
+    await page.dblclick('#run', { delay: 60 });
+    await page.waitForSelector('#save:enabled');
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#dialog').isVisible(), false);
   });
 
   void t.test('INV-051: a stop by the person needs no reason', async (t) => {
