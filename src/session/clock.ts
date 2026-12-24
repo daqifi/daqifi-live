@@ -14,10 +14,11 @@ export class SampleClock {
   private static readonly MINUTE = 60_000;
   /**
    * In milliseconds: samples that keep pace within STEADY for as long as SOON were not waiting. A clock that is
-   * then ahead by more than AHEAD was set.
+   * then ahead by more than AHEAD was set. A shorter SOON would take a slow wake-up from sleep for a clock that was
+   * set. Only 5,860 Hz needs this: the raster cannot tell there, because a gap of 7 wraps more fits it too.
    */
-  private static readonly STEADY = 200;
-  private static readonly SOON = 500;
+  private static readonly STEADY = 500;
+  private static readonly SOON = 3000;
   private static readonly AHEAD = 3000;
   /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
   private static readonly WRAPS = 150;
