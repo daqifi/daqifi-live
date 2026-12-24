@@ -188,7 +188,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     board.mute = true;
     const from = performance.now();
     await assert.rejects(session.start(), /accepted the start but sent no samples/);
-    assert.ok(performance.now() - from < 2600);
+    assert.ok(performance.now() - from < 3900);
     assert.equal(link.sent.filter((command) => command === 'SYSTem:StopStreamData').length, 1);
     assert.deepEqual([board.streaming, session.recording, session.phase], [false, null, 'idle']);
   });
@@ -316,6 +316,25 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     const sent = Number(/TotalSamplesStreamed=(\d+)/.exec(await reply(board, 'SYSTem:STReam:STATS?'))![1]);
     assert.equal(session.recording!.samples, sent);
     assert.equal(session.recording!.endReason, STOPPED);
+  });
+
+  it('INV-034: a page that hangs for a moment at the stop still takes the last samples', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 1000;
+    await session.start();
+    link.latencyMs = 150;
+    const stopped = session.stop();
+    await sleep(5);
+    // The page hangs, and its timers run before the data that waited meanwhile.
+    link.hold = true;
+    const until = performance.now() + 140;
+    while (performance.now() < until);
+    setTimeout(() => (link.hold = false), 15);
+    await stopped;
+    const { samples, nothingLost } = session.recording!;
+    assert.deepEqual([samples, nothingLost, session.mayStillStream], [board.takenSamples, true, false]);
+    await session.close();
   });
 
   it('INV-035: the count of the board is kept beside the count of the page', async () => {

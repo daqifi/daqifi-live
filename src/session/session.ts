@@ -33,6 +33,7 @@ const FIRST_SAMPLE_MS = 2000;
 const LINE_REPLY_MS = 500;
 const STOP_MS = 3000;
 const QUIET_MS = 100;
+const QUIET_WAITS = 4;
 
 /** One board, from the connection to its release: the inputs, the rate and the recordings. */
 export class Session {
@@ -63,7 +64,8 @@ export class Session {
   private reading: 'text' | 'samples' | 'nothing' = 'text';
   private partial = '';
   private lines: string[] = [];
-  private lastDataAt = 0;
+  /** How often data has arrived. */
+  private chunks = 0;
   private wake: (() => void) | null = null;
   private monitoringFound = true;
   /** Where samples go. It becomes `recording` when the first one arrives. */
@@ -377,7 +379,7 @@ export class Session {
   }
 
   private onData(chunk: Uint8Array): void {
-    this.lastDataAt = performance.now();
+    this.chunks++;
     if (this.reading === 'samples') {
       this.decoder.push(chunk);
     } else if (this.reading === 'text') {
@@ -424,17 +426,19 @@ export class Session {
     if (!arrived) throw new TransportError('This device did not identify itself as a DAQiFi board.');
   }
 
-  /** Waits until nothing has arrived for a moment. False = data still arrived after `limitMs`. */
+  /**
+   * Waits until nothing has arrived for a moment. False = data still arrived after `limitMs`.
+   * The moment is several short waits: when the page hangs, one wait can end before the data that is due.
+   */
   private async untilQuiet(limitMs: number): Promise<boolean> {
-    this.lastDataAt = performance.now();
-    const limit = this.lastDataAt + limitMs;
-    for (;;) {
-      const now = performance.now();
-      const left = QUIET_MS - (now - this.lastDataAt);
-      if (left <= 0) return true;
-      if (now >= limit) return false;
-      await new Promise((resolve) => setTimeout(resolve, left));
+    const limit = performance.now() + limitMs;
+    for (let quiet = 0; quiet < QUIET_WAITS;) {
+      const before = this.chunks;
+      await new Promise((resolve) => setTimeout(resolve, QUIET_MS / QUIET_WAITS));
+      quiet = this.chunks === before ? quiet + 1 : 0;
+      if (quiet === 0 && performance.now() >= limit) return false;
     }
+    return true;
   }
 
   private async until(condition: () => boolean, timeoutMs: number): Promise<boolean> {

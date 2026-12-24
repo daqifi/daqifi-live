@@ -13,9 +13,12 @@ export class TestLink implements Transport {
   lose: RegExp | null = null;
   /** The next bytes from the board that never reach the page. */
   bytesToLose = 0;
+  /** Keeps the bytes from the board waiting. */
+  hold = false;
   /** Changes the reply with the counts of the board on its way to the page. */
   garble: ((text: string) => string) | null = null;
   private events: TransportEvents | null = null;
+  private pumpedAt = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(state: BoardState = {}, kind: 'usb' | 'simulated' = 'usb') {
@@ -25,6 +28,7 @@ export class TestLink implements Transport {
 
   async open(events: TransportEvents): Promise<void> {
     this.events = events;
+    this.pumpedAt = performance.now();
     this.timer = setInterval(() => this.pump(), 2);
   }
 
@@ -32,7 +36,7 @@ export class TestLink implements Transport {
     const commands = new TextDecoder().decode(data).split('\r\n').filter((line) => line !== '');
     this.sent.push(...commands);
     setTimeout(() => {
-      this.board.run(performance.now());
+      this.pump();
       for (const command of commands) if (!this.lose?.test(command)) this.board.receive(new TextEncoder().encode(`${command}\r\n`));
     }, this.latencyMs);
   }
@@ -47,9 +51,22 @@ export class TestLink implements Transport {
     this.events = null;
   }
 
+  /**
+   * Moves the board on in short steps and reads after each. Without them, a computer that is busy with
+   * something else would fill the buffers of the board, and a test would see a loss that nobody made.
+   */
   private pump(): void {
-    this.board.run(performance.now());
-    while (this.board.available > 0) {
+    const now = performance.now();
+    for (let at = Math.min(now, this.pumpedAt + 20); ; at = Math.min(now, at + 20)) {
+      this.board.run(at);
+      this.read();
+      if (at === now) break;
+    }
+    this.pumpedAt = now;
+  }
+
+  private read(): void {
+    while (this.board.available > 0 && !this.hold) {
       const chunk = this.board.read(4096);
       const lost = Math.min(this.bytesToLose, chunk.length);
       this.bytesToLose -= lost;
