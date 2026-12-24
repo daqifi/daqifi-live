@@ -87,3 +87,11 @@ test('without a port, the script says so', async () => {
   const [code] = await once(script, 'exit') as [number];
   assert.deepEqual([code, output], [1, 'STOP  There is no port /dev/cu.no-such-board. Check the cable, look for the name again and run the script again.\nThe test did not run to its end.\n']);
 });
+
+test('without the name of a port, the script lists the ports and opens none', async () => {
+  const script = spawn(process.execPath, [new URL('../bench/try-board.ts', import.meta.url).pathname]);
+  let output = '';
+  script.stdout.on('data', (chunk: Buffer) => (output += chunk));
+  await once(script, 'exit');
+  assert.match(output, /^(There is no board\. .*|Run the line of your board:(\nnpm run try-board -- \/dev\/\S+)+)\n$/);
+});
