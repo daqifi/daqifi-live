@@ -42,7 +42,7 @@ npm ci
 npm run check
 npm test
 npm run test:browser
-em_cli coverage model/model.em --tests tests --include-ready --strict
+em_cli coverage model/model.em --tests tests --strict
 ```
 
 The browser tests use the Chrome of your computer. Set `BROWSER` to `firefox` or `webkit` for the others, after `npx playwright-core install firefox webkit`.
