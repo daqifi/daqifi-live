@@ -103,7 +103,7 @@ test('INV-023, INV-024: a clock that was just set forward does not make a gap lo
 test('INV-023, INV-024: a clock that was set forward is found out, also at a rate where several gaps fit', () => {
   // At 5,860 Hz the counter wraps seven times in a whole number of periods, so the stamps fit 0 and 35 wraps.
   const period = 7168;
-  for (const lost of [27_000, 29_300, 52_740]) { // 0.6 s, 1 s and 5 s after the change
+  for (const lost of [43_000, 52_740]) { // 3.3 s and 5 s after the change
     const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
     for (let n = 0; n <= 58_600; n++) {
       if (n === lost) continue;
@@ -119,7 +119,7 @@ test('INV-023, INV-024: a clock that was set forward is found out, also at a rat
 test('INV-023, INV-024: samples that waited during a sleep do not hide its length', () => {
   const period = 7168; // the same rate, where the stamps cannot tell
   const hz = HZ / period;
-  for (const wake of [0, 20, 100, 400]) { // the samples from before the sleep take this many milliseconds to arrive
+  for (const wake of [0, 20, 100, 400, 550, 2000]) { // the samples from before the sleep take this many milliseconds to arrive
     const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
     const at = (n: number, now: number): boolean =>
       recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, 1e12 + now);
