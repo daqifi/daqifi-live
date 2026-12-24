@@ -104,6 +104,29 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     assert.deepEqual([refusal.canStop, link.closed], [false, true]);
   });
 
+  it('a board that takes no command gives no answer', async () => {
+    const { session, link } = prepare();
+    link.stuck = true;
+    await refused(session, 'no answer');
+    assert.equal(link.closed, true);
+  });
+
+  it('INV-052: the reply decides, and not the version number', async () => {
+    const { session } = await connect({ firmware: '3.4.4' });
+    assert.equal(session.phase, 'idle');
+    await session.release();
+    await refused(prepare({ reportsRates: false }).session, 'firmware too old');
+  });
+
+  it('INV-052: one lost reply does not make the firmware too old', async () => {
+    const { session, link } = prepare();
+    let lost = 0;
+    link.lose = { test: (command) => command.includes('CAPabilities') && lost++ === 0 };
+    await session.open();
+    assert.deepEqual([session.phase, lost], ['idle', 2]);
+    await session.release();
+  });
+
   it('half a command from another program neither runs nor spoils the first question', async () => {
     const { session, board } = prepare({ monitoring: true });
     board.receive(new TextEncoder().encode('CONFigure:ADC:OBDiag 0'));
@@ -190,7 +213,7 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     const { session, link } = prepare();
     link.latencyMs = 20;
     setTimeout(() => link.cut('The board was unplugged or restarted.'), 100);
-    await assert.rejects(session.open(), /connection to the board was lost/);
+    await assert.rejects(session.open(), /^TransportError: The board was unplugged or restarted\.$/);
   });
 
   // --- release ---

@@ -138,14 +138,18 @@ export class Session {
       await this.identify();
       await this.prepare();
       await this.readAvailableInputs();
-      if (this.isClosed()) throw new TransportError(LOST);
+      if (this.isClosed()) throw this.lossError();
     } catch (error) {
-      if (this.isClosed()) throw new TransportError(LOST);
+      if (this.isClosed()) throw this.lossError();
       const release = await this.letGo();
-      if (this.lostReason !== null) throw new TransportError(LOST); // it was already on its way out
+      if (this.lostReason !== null) throw this.lossError(); // it was already on its way out
       if (error instanceof TransportError) error.release = release;
       throw error;
     }
+  }
+
+  private lossError(): TransportError {
+    return new TransportError(this.lostReason ?? LOST);
   }
 
   /** Looks for a stream that this page did not start, and stops it if that takes nothing from anyone. */
@@ -172,7 +176,7 @@ export class Session {
     // The first question can be lost: an old stream still fills the buffers of the board, or another program left
     // half a command. Never send an empty line first, because that would run the half command.
     for (let waited = 0; waited < limitMs && !arrived() && !this.isClosed(); waited += ANSWER_MS) {
-      await this.send(STREAM_QUESTION);
+      if (!(await this.trySend(STREAM_QUESTION))) break;
       await this.until(arrived, ANSWER_MS);
     }
     const answer = arrived() ? (this.answer as StreamAnswer | null) : null;
@@ -186,7 +190,8 @@ export class Session {
     await this.readStatus();
     const { partNumber, firmware } = this.board;
     if (partNumber !== 'Nq1') throw new RefusalError('another model', partNumber.replace(/^Nq/, 'Nyquist '));
-    if ((await this.readHighestRate({ orZero: true })) === null) throw new RefusalError('firmware too old', firmware);
+    // Older firmware does not answer, and neither does a board whose reply was lost. So one silence proves nothing.
+    if ((await this.readHighestRate({ orZero: true }) ?? await this.readHighestRate({ orZero: true })) === null) throw new RefusalError('firmware too old', firmware);
   }
 
   private async prepare(): Promise<void> {
@@ -335,6 +340,7 @@ export class Session {
   /** Sets the inputs on the board and asks how fast it can sample them. */
   private async readLimits({ analog, digital }: Choice): Promise<Limits | null> {
     this.limitUnknown = false;
+    if (this.mayStillStream) await this.endOldStream();
     await this.confirm('analog', analog);
     // With a port that another program left on, the board would send and count digital readings that nobody chose.
     if (availableMask(this.available.digital) !== 0 || this.found.get('digital') !== 0) await this.confirm('digital', digital !== 0 ? 1 : 0);

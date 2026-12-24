@@ -29,6 +29,9 @@ const LOWEST_ANALOG = 28;
 const BLOCK_SPACE = 8;
 const FONT = '500 11px "IBM Plex Mono", monospace';
 
+/** A part of a line starts this many pixels early. Without it, one sample between two gaps would have no length. */
+const START = 0.75;
+
 /** Draws one strip per input on a canvas, like a chart recorder. The digital lines are one block below. */
 export class Chart {
   scale: Scale = 'full';
@@ -219,8 +222,8 @@ export class Chart {
       const code = run.code(lane, i);
       if (code === null) return;
       const x = ((seconds - start) / view.span) * plotWidth;
-      if (seconds - previous > longest) context.moveTo(x, y(code));
-      else context.lineTo(x, y(code));
+      if (seconds - previous > longest) context.moveTo(x - START, y(code));
+      context.lineTo(x, y(code));
       previous = seconds;
     });
   }
@@ -236,8 +239,8 @@ export class Chart {
         continue;
       }
       const x = column + shift;
-      if (drawing) context.lineTo(x, y(high));
-      else context.moveTo(x, y(high));
+      if (!drawing) context.moveTo(x - START, y(high));
+      context.lineTo(x, y(high));
       context.lineTo(x, y(low));
       drawing = true;
     }
@@ -319,13 +322,13 @@ export class Chart {
         const x = ((seconds - start) / view.span) * plotWidth;
         const y = levels & bit ? high : low;
         if (seconds - previous.seconds > 1.5 / rate) {
-          line.moveTo(x, y);
+          line.moveTo(x - START, y);
         } else {
           // The level is known at the samples. Between two of them the line keeps the older one.
           if (previous.y !== y) line.lineTo(x, previous.y);
-          line.lineTo(x, y);
           if (previous.y === high) area.rect(previous.x, high, x - previous.x, low - high);
         }
+        line.lineTo(x, y);
         previous = { seconds, x, y };
       });
     } else {
@@ -341,7 +344,7 @@ export class Chart {
         if (wasHigh) area.rect(x - 0.5, high, 1, low - high);
         // A slot with both levels has a change in it: the line goes to the other level.
         const y: number = wasHigh && wasLow ? (previous === high ? low : high) : wasHigh ? high : low;
-        if (previous === null) line.moveTo(x, y);
+        if (previous === null) line.moveTo(x - START, y);
         else if (previous !== y) line.lineTo(x, previous);
         line.lineTo(x, y);
         previous = y;

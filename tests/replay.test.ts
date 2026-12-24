@@ -125,7 +125,7 @@ test('INV-045, INV-046, INV-047: a cable that comes loose at any step ends the v
     port.afterStep = () => {
       if (port.left === visit.length - at - 1) port.unplug();
     };
-    await assert.rejects(chosen(port), /connection to the board was lost/, `step ${at}`);
+    await assert.rejects(chosen(port), /unplugged or restarted|connection to the board was lost/, `step ${at}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual([port.unexpected, port.left], [null, visit.length - at - 1], `step ${at}`);
   }

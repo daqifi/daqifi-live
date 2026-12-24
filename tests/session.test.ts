@@ -161,6 +161,60 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     }
   });
 
+  it('after a stop that the board did not confirm, the person can choose inputs and record again', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 0b1, digital: 0 });
+    await session.start();
+    link.lose = /StopStreamData/;
+    await session.stop();
+    assert.deepEqual([session.mayStillStream, board.streaming], [true, true]);
+    await assert.rejects(session.choose({ analog: 0b10, digital: 0 }), /can still be streaming/);
+    link.lose = null;
+    await session.choose({ analog: 0b10, digital: 0 });
+    assert.deepEqual([session.mayStillStream, board.streaming, board.mask], [false, false, 0b10]);
+    await session.start({ replaceUnsaved: true });
+    assert.equal(session.recording!.setup.analog[0].name, 'AI1');
+    await session.release();
+  });
+
+  it('INV-017: without a limit from the board there is no start, and the next choice asks again', async () => {
+    const { session, link } = await connect();
+    link.lose = /CAPabilities/;
+    await session.choose({ analog: 0b1, digital: 0 });
+    assert.deepEqual([session.limits, session.limitUnknown], [null, true]);
+    await assert.rejects(session.start(), /did not confirm/);
+    link.lose = null;
+    await session.choose({ analog: 0b1, digital: 0 });
+    assert.deepEqual([session.limits!.paused > 0, session.limitUnknown], [true, false]);
+    await session.release();
+  });
+
+  it('INV-036: monitoring that the board did not confirm after the stop is reported', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 0xffff, digital: 0 });
+    session.requestedHz = session.limits!.paused;
+    await session.start();
+    link.lose = /OBDiag 1/;
+    await session.stop();
+    assert.equal(session.monitoringUnconfirmed, true);
+    link.lose = null;
+    await session.release();
+  });
+
+  it('INV-048, INV-050: a full memory keeps its samples when the stop is lost', async () => {
+    const { session, link, board } = await connect({}, { limitBytes: 1 });
+    await session.choose({ analog: 0b1, digital: 0 });
+    session.requestedHz = session.limits!.paused;
+    link.lose = /StopStreamData/;
+    await session.start();
+    for (const limit = performance.now() + 9000; session.phase !== 'idle' && performance.now() < limit;) await sleep(50);
+    assert.deepEqual([session.phase, session.recording!.samples, session.recording!.memoryFull], ['idle', 4096, true]);
+    assert.deepEqual([session.mayStillStream, board.streaming], [true, true]);
+    link.lose = null;
+    await session.release();
+    assert.equal(board.streaming, false);
+  });
+
   it('INV-014: a choice made while the board refuses the one before still counts', async () => {
     const { session, link, board } = await connect();
     link.latencyMs = 50;
