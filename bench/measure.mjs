@@ -1,7 +1,9 @@
 // Measures the built page in the Chrome of this computer, with the simulated board behind it.
 //   npm run measure              frame rate, main thread and losses, also with a slowed-down processor (about 90 s)
-//   npm run measure -- soak 30   losses and memory over 30 minutes
+//   npm run measure -- soak 30   losses and memory over 30 minutes, or until the memory is full, and then the save
 import { execFileSync } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 
 const url = new URL('../dist/index.html', import.meta.url).href;
@@ -75,6 +77,35 @@ async function pageMb({ browser }) {
   return Math.round(Math.max(...sizes));
 }
 
+/** Saves with a download, because a script cannot answer the dialog of the system. */
+async function save({ page }) {
+  const { Samples: samples } = await facts(page);
+  await page.evaluate(() => {
+    delete window.showSaveFilePicker;
+    window.pauses = [];
+    let last = performance.now();
+    requestAnimationFrame(function next(now) {
+      pauses.push(now - last);
+      last = now;
+      requestAnimationFrame(next);
+    });
+  });
+  const from = performance.now();
+  const started = page.waitForEvent('download', { timeout: 300_000 });
+  await page.click('#save');
+  const download = await started;
+  const [seconds, longestPauseMs] = [(performance.now() - from) / 1000, await page.evaluate('Math.max(...pauses)')];
+  let [rows, bytes, last] = [-1, 0, ''];
+  for await (const row of createInterface({ input: createReadStream(await download.path()) })) {
+    rows++;
+    bytes += row.length + 2;
+    last = row;
+  }
+  console.log(JSON.stringify({
+    samples, rows, megabytes: Math.round(bytes / 1e6), seconds: Math.round(seconds), longestPauseMs: Math.round(longestPauseMs), lastTime: last.split(',')[0],
+  }));
+}
+
 async function soak(minutes) {
   const run = await record({});
   for (let minute = 0; minute <= minutes; minute += 5) {
@@ -83,7 +114,9 @@ async function soak(minutes) {
     if (await run.page.locator('#ended').isVisible()) break;
   }
   console.log(await run.page.locator('#ended').innerText());
-  console.log(await run.page.locator('#save').isEnabled() ? await facts(run.page) : await stop(run));
+  if (!(await run.page.locator('#save').isEnabled())) await run.page.click('#run');
+  await run.page.waitForSelector('#save:enabled');
+  await save(run);
   await run.browser.close();
 }
 
