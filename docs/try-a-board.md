@@ -19,7 +19,7 @@ npm run try-board -- /dev/cu.usbmodem1101
 The script first asks the board if it is busy. If a stream runs or SD logging is on, it stops there and changes nothing.
 Then it connects with the code of the page, makes four recordings of ten seconds, and puts the settings back.
 
-- Each line starts with `PASS` or `FAIL`. All 12 checks must pass.
+- Each line starts with `PASS` or `FAIL`. All 13 checks must pass.
 - The script prints the average volts of `AI0` to `AI3`. Connect a known voltage to one of them to check the scale.
 - The results go to `bench/results/`. That folder is not committed. The files hold no serial number.
 

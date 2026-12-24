@@ -91,7 +91,11 @@ try {
   if (state.sdLogging && !options['allow-sd-off']) {
     throw new StopHere('SD logging is on. The page turns it off and leaves it off. Add --allow-sd-off to allow that. Nothing was changed.');
   }
-  before = await readSettings();
+  const found = await readSettings();
+  const unknown = Object.keys(found).filter((query) => !/^-?\d+$/.test(found[query]));
+  check('the board gives all its settings', unknown.length === 0, unknown.join(', '));
+  if (unknown.length > 0) throw new StopHere('Without them they cannot be put back, so nothing was changed.');
+  before = found;
 
   const { session, link } = await connect();
   const { partNumber, firmware, calM } = session.board;
