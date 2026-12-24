@@ -220,17 +220,7 @@ export class Session {
     // An error that another program left would look like the answer to the first change.
     for (let i = 0; i < 32 && scpiError(await this.ask(Scpi.nextError, isError))!.code !== 0; i++);
     await this.write('echo', -1);
-    if (sdLoggingFound) this.sdLogging = 'not confirmed';
-    // With SD logging on, the firmware would write each stream over the last recording on the card.
-    // The board refuses while it still closes a file. The state tells, and the error is out of the queue.
-    if (!(await this.retry(SD_CLOSE_MS, async () => {
-      await this.command(Scpi.sdLoggingOff).catch(() => {});
-      return (await this.ask(Scpi.sdLoggingState, isNumber)) === '0';
-    }))) {
-      this.sdLogging = 'still on';
-      throw new RefusalError('SD logging still on');
-    }
-    if (sdLoggingFound) this.sdLogging = 'turned off';
+    if (!(await this.turnSdLoggingOff(sdLoggingFound))) throw new RefusalError('SD logging still on');
     if (this.found.get('power') === 0) {
       await this.write('power', 1);
       if (!(await this.retry(POWER_MS, async () => (await this.ask(Scpi.powerState, isNumber)) !== '0'))) {
@@ -239,6 +229,40 @@ export class Session {
     }
     await this.confirm('format', 0);
     await this.confirm('target', 0);
+  }
+
+  /**
+   * With SD logging on, the firmware would write each stream over the last recording on the card. The board refuses
+   * while it still closes a file. The state tells, and the error is out of the queue. False = it stayed on.
+   */
+  private async turnSdLoggingOff(found: boolean): Promise<boolean> {
+    if (found) this.sdLogging = 'not confirmed';
+    const off = await this.retry(SD_CLOSE_MS, async () => {
+      await this.command(Scpi.sdLoggingOff).catch(() => {});
+      return (await this.ask(Scpi.sdLoggingState, isNumber)) === '0';
+    });
+    if (!off) this.sdLogging = 'still on';
+    else if (found) this.sdLogging = 'turned off';
+    return off;
+  }
+
+  /**
+   * Another program can have used the board since the page connected, over WiFi for example. So each start looks
+   * again: nothing may stream, SD logging must be off, and the board must have the inputs that the page names.
+   */
+  private async prepareStart(): Promise<void> {
+    const now = await this.askForStream(STOP_MS);
+    if (now === null) throw new TransportError('The board did not say if it is free, so nothing was started. Try again.');
+    if (now.streaming) throw new TransportError(TAKEN);
+    if (now.sdLogging !== false && !(await this.turnSdLoggingOff(true))) {
+      throw new TransportError('The SD card of the board is busy. Wait one minute, then start again.');
+    }
+    const { analog, digital } = this.choice;
+    const wanted: [Setting, number][] = [['target', 0], ['format', 0], ['analog', analog]];
+    if (this.written.has('digital')) wanted.push(['digital', digital !== 0 ? 1 : 0]);
+    for (const [setting, value] of wanted) {
+      if (Number(await this.ask(SETTINGS[setting].query, isNumber)) !== value) await this.confirm(setting, value);
+    }
   }
 
   /** Tries until it worked, with a pause between two tries. False = it did not work in this time. */
@@ -448,6 +472,7 @@ export class Session {
         throw new TransportError(this.limitUnknown ? 'The board did not confirm the inputs. Choose them again.' : 'Choose at least one input.');
       }
       if (this.mayStillStream) await this.endOldStream();
+      await this.prepareStart();
       const pause = this.pausesMonitoring(this.requestedHz);
       if (pause) await this.write('monitoring', 0);
       try {
@@ -491,8 +516,12 @@ export class Session {
     void this.trySend(Scpi.start(this.requestedHz));
     if (await this.until(() => next.samples > 0, FIRST_SAMPLE_MS + 2000 / this.requestedHz)) return;
     if (this.isClosed()) throw new TransportError(LOST);
-    // No sample: the board refused, and its error queue says why.
+    // No sample: the board refused, and its error queue says why. A stream to somewhere else is not from this page.
     this.target = null;
+    const now = await this.askForStream(ANSWER_MS);
+    if (now?.streaming && (now.target !== 0 || now.sdLogging !== false)) throw new TransportError(TAKEN);
+    this.decoder.reset('samples'); // the start can still be on its way, so the stop goes out in any case
+    this.reading = 'samples';
     this.mayStillStream = !(await this.stopStream());
     if (this.mayStillStream) throw new TransportError('The board sent no samples and did not confirm the stop. It can still be streaming.');
     const refusal = scpiError(await this.ask(Scpi.nextError, isError))!;
@@ -766,6 +795,7 @@ interface BoardCounts {
   due: number | null;
 }
 const NO_COUNTS: BoardCounts = { dropped: null, discarded: null, due: null };
+const TAKEN = 'Another program started a stream on this board. Stop it there and start again. Or disconnect and connect again, and the page asks what to do.';
 const LOST = 'The connection to the board was lost.';
 const isNumber = (line: string): boolean => /^-?\d+$/.test(line);
 const isFlag = (line: string): boolean => line === '0' || line === '1';

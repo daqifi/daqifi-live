@@ -43,6 +43,10 @@ const CHOOSE: Step[] = [
   ...taken('CONFigure:ADC:OBDiag 0'), plain('CONFigure:CAPabilities:JSON?', withRate(12_941)),
   ...taken('CONFigure:ADC:OBDiag 1'), plain('CONFigure:CAPabilities:JSON?', withRate(8_000)),
 ];
+const BEGIN: Step[] = [
+  plain(QUESTION, '0;0;0;-1'), plain('SYSTem:STReam:INTerface?', '0'), plain('SYSTem:STReam:FORmat?', '0'),
+  plain('ENAble:VOLTage:DC?', '1'), plain('DIO:PORt:ENAble?', '0'),
+];
 const RELEASE: Step[] = [
   plain('ENAble:VOLTage:DC?', '1'), ...change('ENAble:VOLTage:DC', 0), plain('DIO:PORt:ENAble?', '0'), plain('CONFigure:ADC:OBDiag?', '1'),
   plain('SYSTem:STReam:FORmat?', '0'), plain('SYSTem:STReam:INTerface?', '0'), plain('SYSTem:ECHO?', '-1'),
@@ -89,7 +93,7 @@ test('the highest rate is found in the capability report of a real board', () =>
 test('INV-008, INV-009, INV-010, INV-024, INV-043: a whole visit is these lines and no others', async () => {
   for (const pieceBytes of [1, 64, 65_536]) {
     const port = new ScriptedPort([
-      ...CONNECT, ...CHOOSE, { page: START, board: samples(0, 100) }, ...stop(STATS), ...RELEASE,
+      ...CONNECT, ...CHOOSE, ...BEGIN, { page: START, board: samples(0, 100) }, ...stop(STATS), ...RELEASE,
     ], pieceBytes);
     const session = await chosen(port);
     await session.start();
@@ -107,7 +111,7 @@ test('INV-023, INV-025, INV-035: damaged and missing messages are counted, and t
   const damaged = samples(20, 1).slice(0, 4);
   const stream = Uint8Array.from([...samples(0, 20), ...damaged, ...samples(21, 29), ...samples(60, 40)]);
   const port = new ScriptedPort([
-    ...CONNECT, ...CHOOSE, { page: START, board: stream }, ...stop(STATS.replace('QueueDroppedSamples=0', 'QueueDroppedSamples=10')),
+    ...CONNECT, ...CHOOSE, ...BEGIN, { page: START, board: stream }, ...stop(STATS.replace('QueueDroppedSamples=0', 'QueueDroppedSamples=10')),
   ]);
   const session = await chosen(port);
   await session.start();
@@ -132,9 +136,9 @@ test('INV-045, INV-046, INV-047: a cable that comes loose at any step ends the v
 });
 
 test('INV-045: a cable that comes loose during a recording leaves every whole sample', async () => {
-  const port = new ScriptedPort([...CONNECT, ...CHOOSE, { page: START, board: Uint8Array.from([...samples(0, 50), 9, 8]) }]);
+  const port = new ScriptedPort([...CONNECT, ...CHOOSE, ...BEGIN, { page: START, board: Uint8Array.from([...samples(0, 50), 9, 8]) }]);
   const session = await chosen(port);
-  port.afterStep = () => port.unplug(); // the bytes are in the browser, and not in the page
+  port.afterStep = () => { if (port.left === 0) port.unplug(); }; // the bytes are in the browser, and not in the page
   await session.start().catch(() => {});
   await new Promise((resolve) => setTimeout(resolve, 50));
   const { samples: count, damaged, endReason, boardDropped } = session.recording!;
