@@ -246,6 +246,27 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     assert.deepEqual([await session.release(), board.sdLogging], [{ notRestored: [], sdLoggingTurnedOff: true }, false]);
   });
 
+  it('INV-054: the page still says it after a lost connection, and after a new one to the same board', async () => {
+    const { session, link, board } = await connect({ sdLogging: true });
+    link.cut('The board was unplugged or restarted.');
+    assert.deepEqual(await session.release(), { notRestored: [], sdLoggingTurnedOff: true });
+    const again = new Session(new TestLink(board), { limitBytes: 1e6 });
+    await again.open();
+    again.continue(session);
+    assert.deepEqual(await again.release(), { notRestored: [], sdLoggingTurnedOff: true });
+  });
+
+  it('INV-043: a choice that comes during the release changes nothing', async () => {
+    const { session, link, board } = await connect({ mask: 0b1 });
+    link.latencyMs = 5;
+    await session.choose({ analog: 0b11, digital: 1 });
+    const released = session.release();
+    await sleep(20);
+    assert.equal(session.phase, 'releasing');
+    await assert.rejects(session.choose({ analog: 0xffff, digital: 1 }), /change the inputs/);
+    assert.deepEqual([(await released).notRestored, board.mask, board.digitalPort, board.echo], [[], 0b1, false, 1]);
+  });
+
   it('INV-044: a setting that does not come back is named, and the port is released', async () => {
     const { session, link, board } = await connect({ mask: 0b11 });
     await session.choose({ analog: 1, digital: 1 });

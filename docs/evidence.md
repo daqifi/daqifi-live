@@ -32,6 +32,7 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 - The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
 - A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
 - The source of Chromium decides which setting helps an administrator, read on 2026-12-24. The prompt checks `SerialAskForUrls`, `SerialBlockedForUrls` and `DefaultSerialGuardSetting`. `SerialAllowUsbDevicesForUrls` counts only for a page that opens a device without a prompt. This page named that setting before, and it would not have helped.
+- When the page does not read for some minutes, the board keeps old samples in its buffers and drops new ones. After that, the page took the length of the pause from the wrong sample. A pause of 120 seconds made the recording 102 seconds too short. Now a test has pauses from 10 seconds to 2 hours, and each length is right.
 
 ## Replies of a real board in the tests
 

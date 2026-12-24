@@ -55,6 +55,37 @@ test('INV-024: a computer that slept for ten minutes leaves a gap of ten minutes
   assert.deepEqual([recording.samples, recording.missing, recording.damaged, recording.store.latest], [7, 599_997, 0, 600.003]);
 });
 
+test('INV-024: the length stays right when the page pauses, although old samples wait in the board', () => {
+  for (const hz of [1000, 100]) {
+    const period = HZ / hz;
+    for (const pause of [10, 45, 60, 120, 300, 600, 7200]) {
+      const clock = new SampleClock(HZ, hz);
+      let seconds = 0;
+      const read = (n: number, now: number): void => {
+        const ticks = (1 + n * period) >>> 0 || 1;
+        assert.ok(clock.accepts(ticks, now), `${hz} Hz, ${pause} s, sample ${n}`);
+        seconds = clock.next(ticks, now);
+      };
+      const last = 200 * hz; // the recording has run for 200 seconds
+      const drift = 1.0001; // the clocks of the board and the computer differ
+      for (let n = 0; n <= last; n++) read(n, (n / hz) * 1000 * drift);
+      const resumed = (200 + pause) * 1000 * drift;
+      for (let n = 1; n <= 5 * hz; n++) read(last + n, resumed + n / 100); // these waited, and all come at once
+      const next = last + pause * hz;
+      for (let n = 0; n <= 5 * hz; n++) read(next + n, resumed + 100 + (n / hz) * 1000 * drift);
+      assert.ok(Math.abs(seconds - (205 + pause)) < 1e-6, `${hz} Hz, ${pause} s: ${seconds}`);
+    }
+  }
+});
+
+test('INV-024: a clock that a person sets forward does not make a gap longer, once two minutes have passed', () => {
+  const clock = new SampleClock(HZ, 10);
+  const period = HZ / 10;
+  let seconds = 0;
+  for (let n = 0; n <= 3000; n++) if (n < 2500 || n > 2520) seconds = clock.next((1 + n * period) >>> 0, n * 100 + (n > 1000 ? 3_600_000 : 0));
+  assert.deepEqual([seconds, clock.missing], [300, 21]);
+});
+
 test('INV-023, INV-056: a stamp of 0, which the board sends as 1, moves neither the rate nor the raster', () => {
   const period = 8536; // 4,921 Hz, as the board rounds it
   for (let zeroAt = 0; zeroAt < 5; zeroAt++) {

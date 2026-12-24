@@ -13,7 +13,7 @@ export interface Limits {
   paused: number;
 }
 
-export type Phase = 'idle' | 'starting' | 'recording' | 'stopping' | 'closed';
+export type Phase = 'idle' | 'starting' | 'recording' | 'stopping' | 'releasing' | 'closed';
 
 export interface SessionOptions {
   limitBytes: number;
@@ -239,10 +239,17 @@ export class Session {
     return this.found.get('analog') ?? 0;
   }
 
+  /** The same board again after a lost connection: what the page did to it before still counts. */
+  continue(earlier: Session): void {
+    if (earlier.sdLogging === 'turned off' && earlier.board.serial === this.board.serial) this.sdLogging = 'turned off';
+  }
+
   /** Lets go of the board, with the settings that it had before. */
   async release(): Promise<Release> {
-    if (this.isClosed()) return { notRestored: [], sdLoggingTurnedOff: false };
+    if (this.isClosed()) return { notRestored: [], sdLoggingTurnedOff: this.sdLogging === 'turned off' };
     await this.stop().catch(() => {});
+    if (!this.isClosed()) this.phase = 'releasing'; // a choice now would mix its replies with the ones of the restore
+    this.options.onChange?.();
     await this.applying?.catch(() => {});
     return this.letGo();
   }
