@@ -259,7 +259,7 @@ document.addEventListener('focusout', (event) => {
 /** A button that is disabled or goes away loses the focus. Without this, the next Tab would start at the top of the page. */
 function keepFocus(): void {
   if (busy || focused === null || usable(document.activeElement)) return;
-  [focused, ...['run', 'again', 'connect', 'demo', 'leave'].map($)].find(usable)?.focus({ preventScroll: true });
+  [focused, ...['run', 'again', 'connect', 'demo', 'leave'].map($)].find(usable)?.focus(); // this also scrolls to it, when the window is small
 }
 
 /** Shows the state of the session. It runs after each change, and not for each sample. */
