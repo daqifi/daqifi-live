@@ -172,6 +172,7 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
 
 /* The high-contrast colours of Windows remove backgrounds, and these say what is chosen or recorded. */
 @media (forced-colors: active) {
+  :root { --paper: Canvas; --ink: CanvasText; --ink-3: CanvasText; --line: CanvasText; --grid: color-mix(in srgb, GrayText 35%, Canvas); --trace: Highlight; --trace-fill: color-mix(in srgb, Highlight 25%, Canvas); }
   .pin input:checked ~ i, .segments input:checked + span, #board-name::before { forced-color-adjust: none; }
   .pin input:checked ~ i, #board-name::before { background: Highlight; border-color: Highlight; }
   .segments input:checked + span { background: Highlight; color: HighlightText; }
@@ -207,4 +208,9 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .welcome-text { padding: 24px; justify-content: flex-start; }
   #backdrop { mask-image: linear-gradient(180deg, transparent 55%, #000 80%); }
   .facts { gap: 0 14px; }
+}
+/* A phone in the hand, or a zoom of 400 % on a laptop. */
+@media (max-width: 420px) {
+  .bar { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 6px; }
+  .pins { grid-template: repeat(4, 32px) / repeat(4, 1fr); }
 }

@@ -352,8 +352,33 @@ test('the page', { concurrency }, async (t) => {
     const page = await openDemo(t, { viewport: { width: 360, height: 740 } });
     await recorded(page, 300);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-    const [badge, save] = [(await page.locator('#simulated').boundingBox())!, (await page.locator('#save').boundingBox())!];
-    assert.ok(badge.x + badge.width <= save.x, 'the badge is on the save button');
+    await page.setViewportSize({ width: 320, height: 640 });
+    // Each text has its own place. The labels of the inputs are the closest to each other.
+    const onTop = await page.evaluate(() => {
+      const texts = [...document.querySelectorAll('#simulated, .bar-end button, .pin span, .bank-all button')].map((one) => [one.textContent, one.getBoundingClientRect()] as const);
+      return texts.flatMap(([name, a], i) => texts.slice(i + 1)
+        .filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([other]) => `${name} on ${other}`));
+    });
+    assert.deepEqual(onTop, []);
+  });
+
+  void t.test('the high-contrast colours of the system still show the trace and what is chosen', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 1500);
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.waitForFunction(() => { // three colours at least: the paper, the labels and the trace
+      const plot = document.querySelector<HTMLCanvasElement>('#plot')!;
+      const { data } = plot.getContext('2d')!.getImageData(plot.width / 2, 0, plot.width / 2, plot.height);
+      const counts = new Map<number, number>();
+      for (let i = 0; i < data.length; i += 4) {
+        const colour = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        counts.set(colour, (counts.get(colour) ?? 0) + 1);
+      }
+      return [...counts.values()].filter((count) => count > 300).length >= 3;
+    });
+    const fill = (selector: string): Promise<string> => page.locator(selector).first().evaluate((one) => getComputedStyle(one).backgroundColor);
+    assert.notEqual(await fill('.pin:has(:checked) i'), await fill('.pin:not(:has(:checked)) i'));
+    assert.notEqual(await fill('.segments :checked + span'), await fill('.segments :not(:checked) + span'));
   });
 
   // --- a board on USB ---
