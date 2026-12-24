@@ -40,7 +40,7 @@ Run `npm start` and open `http://localhost:4173` in Chrome.
 | 2 | Choose only `AI0` and `DIO0`. Choose 1,000 Hz. Select **Start**. | Two strips that move |
 | 3 | Connect `AI0` to 3.3 V. | About 3.3 V |
 | 4 | Connect `DIO0` to 3.3 V, and then to ground. | `High`, and then `Low` |
-| 5 | Select **Stop**. | `Lost` says `None` |
+| 5 | Select **Stop**. | `Lost` says `None`, or `0 missing` and a few `discarded at the stop`. The board throws away what still waits in its queue when it stops. |
 | 6 | Select **Save CSV**, choose a folder and open the file. | The last time in the file is the `Length` on the page, in seconds. `65.512000` is `1:05`. |
 | 7 | Select **Start**, wait ten seconds, and pull the USB cable. | The recording ends and stays on the screen. The page says that the board was unplugged. `Lost` says `0 missing · no count from the board`, because the board cannot tell any more. |
 | 8 | Plug the cable in and wait ten seconds. Select **Connect again** and choose the board. | `Nyquist 1` at the top again, the old recording, and the same inputs |
