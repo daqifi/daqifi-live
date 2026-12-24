@@ -5,7 +5,7 @@ import { csvParts, suggestedName } from '../src/data/csv.ts';
 import { startDemo } from '../src/session/demo.ts';
 import { MEMORY_FULL, type Recording, STOPPED } from '../src/session/recording.ts';
 import { Session, type SessionOptions, UnsavedRecordingError } from '../src/session/session.ts';
-import type { BoardState } from '../src/sim/board.ts';
+import { type BoardState, maxRateHz } from '../src/sim/board.ts';
 import { lossText } from '../src/ui/text.ts';
 import { TestLink } from './link.ts';
 
@@ -97,6 +97,18 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.deepEqual(session.choice, { analog: all, digital: all });
     assert.deepEqual([board.mask, board.digitalPort], [all, true]);
     assert.deepEqual(session.limits, { monitored: 3518, paused: 4921 });
+  });
+
+  it('INV-015: 5,860 Hz is never offered, because the time stamps fit two gaps there', async () => {
+    const { session } = await connect();
+    assert.equal(maxRateHz(0x0aff, false), 5860);
+    await session.choose({ analog: 0x0aff, digital: 0 });
+    assert.equal(session.limits!.paused, 5859);
+    session.requestedHz = 5859;
+    await session.start();
+    await session.stop();
+    assert.equal(session.recording!.missing, 0);
+    await session.release();
   });
 
   it('INV-015: the highest rate is the one that the board gives for exactly these inputs', async () => {
