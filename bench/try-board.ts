@@ -115,7 +115,8 @@ try {
   const unknown = Object.keys(found).filter((query) => !/^-?\d+$/.test(found[query]));
   check('the board gives all its settings', unknown.length === 0, unknown.join(', '));
   if (unknown.length > 0) throw new StopHere('Without them they cannot be put back, so nothing was changed.');
-  before = found;
+  // The page leaves a target on the SD card, 2 or 3, on USB: SD logging stays off, and the board refuses it then.
+  before = { ...found, ...(Number(found[SETTINGS.target.query]) >= 2 && { [SETTINGS.target.query]: '0' }) };
 
   const { session, link } = await connect();
   const { partNumber, firmware, calM } = session.board;
