@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, test, type TestContext } from 'node:test';
 import { build } from 'esbuild';
 import * as playwright from 'playwright-core';
@@ -758,27 +759,28 @@ test('the page', { concurrency }, async (t) => {
   });
 
   void t.test('INV-040: the page works behind the headers of the host, and no other page can show it', async (t) => {
-    const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: '4273' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
     t.after(() => server.kill());
-    await once(server.stdout, 'data');
+    const own = String((await once(server.stdout, 'data'))[0]).trim();
     const page = await openWithBoard(t, {}, { allowed: /frame-ancestors/i });
-    await page.goto('http://localhost:4273/');
+    await page.goto(own);
     await connect(page);
     await page.click('#run');
     await recorded(page, 100);
     await stop(page);
     page.once('dialog', (question) => void question.accept()); // the recording is not saved
-    await page.goto('http://localhost:4273/');
+    await page.goto(own);
     await page.click('#demo'); // its simulated board runs in a worker
     await recorded(page, 100);
     // Another address that shows a frame: without our header the page would be in it.
     const other = createServer((request, response) => {
-      const own = request.url === '/own';
-      response.writeHead(200, { 'content-type': 'text/html' }).end(own ? '<p id="own">' : '<iframe src="/own"></iframe><iframe src="http://localhost:4273/"></iframe>');
-    }).listen(4274, '127.0.0.1');
+      const inner = request.url === '/own';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(inner ? '<p id="own">' : `<iframe src="/own"></iframe><iframe src="${own}"></iframe>`);
+    }).listen(0, '127.0.0.1');
+    await once(other, 'listening');
     t.after(() => other.close());
     page.once('dialog', (question) => void question.accept());
-    await page.goto('http://127.0.0.1:4274/');
+    await page.goto(`http://127.0.0.1:${(other.address() as AddressInfo).port}/`);
     await page.frameLocator('iframe').first().locator('#own').waitFor({ state: 'attached' });
     // Firefox gives no answer at all from a frame that it blocks.
     await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
