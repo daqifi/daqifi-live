@@ -91,20 +91,33 @@ test('INV-046: after an unplug in the middle, the script says what to do and kee
   assert.deepEqual([code, Object.keys(saved(output))], [1, ['json', 'bin']]);
 });
 
-test('INV-044: when the board falls silent, the script says to restart it', async () => {
-  const board = new SimulatedBoard({});
+/** A board that takes one line and gives nothing from then on. */
+function silentAfter(state: BoardState, line: RegExp): SimulatedBoard {
+  const board = new SimulatedBoard(state);
   let silent = false;
   const { receive, read } = board;
-  // It takes the stop of the first recording, and gives nothing from then on.
   board.receive = (chunk) => {
-    silent ||= chunk.toString().includes('StopStreamData') && board.streaming;
-    if (!silent) receive.call(board, chunk);
+    if (silent) return;
+    silent = line.test(chunk.toString()) && (board.streaming || !/Stop/.test(line.source));
+    receive.call(board, chunk);
   };
   board.read = (bytes) => (silent ? (read.call(board, bytes), new Uint8Array(0)) : read.call(board, bytes));
-  const { code, output } = await tryBoard(board, ['--seconds', '1']);
+  return board;
+}
+
+test('INV-044: when the board falls silent, the script says to restart it', async () => {
+  const { code, output } = await tryBoard(silentAfter({}, /StopStreamData/), ['--seconds', '1']);
   saved(output);
   assert.match(output, /^STOP {2}The board did not confirm the stop\..* Restart the board, then run the script again\.$/m, output);
-  assert.match(output, /^FAIL {2}the board has the settings from before: the board does not answer\. Restart it\.$/m);
+  assert.match(output, /^FAIL {2}the board has the settings from before: the board gave no answer for the inputs, .*the command echo\. Restart the board\.$/m);
+  assert.equal(code, 1);
+});
+
+test('INV-044: when the board falls silent while its settings come back, the script says so', async () => {
+  const { code, output } = await tryBoard(silentAfter({ mask: 33 }, /ENAble:VOLTage:DC 33/), ['--seconds', '1']);
+  saved(output);
+  assert.match(output, /^FAIL {2}the board has the settings from before: the board gave no answer for the inputs, .*the command echo\. Restart the board\.$/m, output);
+  assert.doesNotMatch(output, /undefined/);
   assert.equal(code, 1);
 });
 
