@@ -142,6 +142,15 @@ test('INV-030: a sample between two gaps can be seen', () => {
   }
 });
 
+test('INV-028: each number at the side of a strip is the voltage of its line', () => {
+  for (const codes of [4, 8, 16, 40, 100, 400, 4000]) {
+    const { texts } = draw(record(3000, (n) => ({ code: 90 + (n % 100 < 50 ? 0 : codes) })), 2, { scale: 'fit', frames: 200 });
+    const steps = texts.map(Number).slice(1).map((volts, i) => volts - Number(texts[i]));
+    assert.ok(texts.length > 1, String(codes));
+    for (const step of steps) assert.ok(Math.abs(step - steps[0]) < 1e-9 && step !== 0, `${codes} codes: ${texts}`);
+  }
+});
+
 test('INV-065: the voltage scale moves the analog strip only', () => {
   const recording = record(2000, (n) => ({ code: 2000 + (n % 100), levels: Math.floor(n / 100) % 2 }), 1, 1);
   const [full, fit] = [draw(recording, 2), draw(recording, 2, { scale: 'fit', frames: 200 })];

@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type Refusal, RefusalError } from '../src/session/refusal.ts';
 import { Session, type SessionOptions } from '../src/session/session.ts';
-import type { BoardState } from '../src/sim/board.ts';
+import { type BoardState, SimulatedBoard } from '../src/sim/board.ts';
 import { TransportError } from '../src/transport/transport.ts';
-import { lossText } from '../src/ui/text.ts';
+import { endText, lossText, notes } from '../src/ui/text.ts';
 import { TestLink } from './link.ts';
 
 function prepare(state: BoardState = {}, options: Partial<SessionOptions> = {}) {
@@ -330,5 +330,123 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     await sleep(300);
     assert.deepEqual(await session.release(), { notRestored: [], sdLoggingTurnedOff: false });
     assert.deepEqual([link.sent.length, session.phase, session.lostReason], [sent, 'closed', 'The board was unplugged or restarted.']);
+  });
+
+  // --- a board that falls silent, or keeps its settings ---
+  it('INV-032, INV-037: when the samples stop, the page says so and does not say that nothing was lost', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 1000;
+    await session.start();
+    await sleep(300);
+    link.hold = true;
+    link.lose = /./;
+    await sleep(3200);
+    assert.equal(session.phase, 'recording'); // the board can come back
+    assert.match(notes(session)[0], /^No samples since 0:0\d\. Check the board and its cable\.$/);
+    assert.match(lossText(session.recording!), /no samples arrive now/);
+    link.hold = false;
+    link.lose = null;
+    await sleep(700);
+    assert.doesNotMatch(notes(session).join(), /No samples/);
+    await session.stop();
+    await session.release();
+  });
+
+  it('INV-051: a stream that something else has stopped ends the recording, with the reason', async () => {
+    const { session, board } = await connect();
+    await session.choose({ analog: 1, digital: 1 });
+    session.requestedHz = 1000;
+    await session.start();
+    await sleep(300);
+    board.receive(new TextEncoder().encode('SYSTem:StopStreamData\r\n'));
+    await sleep(4000);
+    assert.equal(session.phase, 'idle');
+    assert.match(endText(session.recording!), /^The board stopped sending samples\. Another program can have stopped it\. The recording ended/);
+    assert.equal(lossText(session.recording!), 'None');
+    await session.start({ replaceUnsaved: true });
+    await session.release();
+  });
+
+  it('a board that sends one sample per second is not silent', async () => {
+    const { session } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 1;
+    await session.start();
+    await sleep(4000);
+    assert.deepEqual([session.recording!.silent, session.phase], [false, 'recording']);
+    await session.release();
+  });
+
+  it('INV-043: a board that kept the changes of the page gets its settings back at the second visit', async () => {
+    const { session, link, board } = await connect({ mask: 0b11, monitoring: true });
+    const before = { ...board.settings, echo: 1 };
+    await session.choose({ analog: 0xffff, digital: 0 });
+    session.requestedHz = session.limits!.paused;
+    await session.start();
+    link.cut('The board was unplugged or restarted.');
+    assert.equal(board.monitoring, false);
+    board.receive(new TextEncoder().encode('SYSTem:StopStreamData\r\n'));
+    const again = new Session(new TestLink(board), { limitBytes: 1e6 });
+    await again.open();
+    again.continue(session);
+    assert.equal(again.analogFound, 0b11);
+    assert.deepEqual(await again.release(), { notRestored: [], sdLoggingTurnedOff: false });
+    assert.deepEqual(board.settings, before);
+  });
+
+  it('INV-043: a board that started again keeps its new settings at the second visit', async () => {
+    const { session, link } = await connect({ mask: 0b11 });
+    await session.choose({ analog: 0xffff, digital: 0 });
+    link.cut('The board was unplugged or restarted.');
+    const restarted = new SimulatedBoard({ mask: 0b100 });
+    const again = new Session(new TestLink(restarted), { limitBytes: 1e6 });
+    await again.open();
+    again.continue(session);
+    assert.equal(again.analogFound, 0b100);
+    await again.release();
+    assert.equal(restarted.mask, 0b100);
+  });
+
+  it('INV-012: a board that falls silent while it connects did not answer, and is not too old', async () => {
+    const { session, link } = prepare();
+    link.lose = { test: (command) => link.sent.some((one) => one.includes('SYSInfoPB')) && !command.includes('SYSInfoPB') };
+    await refused(session, 'no answer');
+  });
+
+  it('INV-054: a cable that comes loose while the page connects does not hide that SD logging is off', async () => {
+    const { session, link, board } = prepare({ sdLogging: true });
+    link.latencyMs = 20;
+    const timer = setInterval(() => {
+      if (board.sdLogging) return;
+      clearInterval(timer);
+      setTimeout(() => link.cut('The board was unplugged or restarted.'), 60);
+    }, 1);
+    const error = await session.open().catch((reason: unknown) => reason);
+    assert.ok(error instanceof TransportError);
+    assert.equal(error.release?.sdLoggingTurnedOff || error.release?.notRestored.includes('SD card recording'), true);
+  });
+
+  it('INV-043: a late reply is not the answer to the next question of the release', async () => {
+    const { session, link, board } = await connect({ mask: 1, digitalPort: true });
+    await session.choose({ analog: 1, digital: 0 });
+    assert.equal(board.digitalPort, false);
+    link.hold = true;
+    setTimeout(() => (link.hold = false), 2300);
+    const { notRestored } = await session.release();
+    assert.ok(board.digitalPort || notRestored.includes('the digital port'), String(notRestored));
+  });
+
+  it('INV-025: a message that lost its end in an overrun does not take values from a later one', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 0xffff, digital: 0 });
+    session.requestedHz = 1000;
+    await session.start();
+    link.cutInside = 20; // bytes of one message that still arrive
+    await sleep(300);
+    await session.stop();
+    const { damaged, missing } = session.recording!;
+    assert.deepEqual([damaged, missing > 0], [1, true]);
+    await session.release();
   });
 });

@@ -58,6 +58,8 @@ export class Recording {
   /** Null while it runs. The text is for people. */
   endReason: string | null = null;
   saved: 'no' | 'download started' | 'yes' = 'no';
+  /** It runs, but no samples arrive. */
+  silent = false;
 
   private readonly clock: SampleClock;
   private readonly values = new Int32Array(INPUT_COUNT);
@@ -100,11 +102,19 @@ export class Recording {
     return this.missing === 0 && this.damaged === 0 && this.incomplete === 0 && !this.boardDropped;
   }
   get nothingLost(): boolean {
-    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0 && this.lostAtEnds === 0;
+    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0 && this.lostAtEnds === 0 && !this.silent;
   }
   /** Real signals that only this page has. */
   get irreplaceable(): boolean {
     return !this.setup.simulated && this.samples > 0 && this.saved !== 'yes';
+  }
+
+  /** The sample at a time, or null in a gap. The newest one counts for every time after it. */
+  at(seconds: number): ReturnType<SampleStore['at']> {
+    const sample = this.store.at(seconds);
+    const inGap = sample !== null && seconds > 0 && seconds < this.store.latest
+      && Math.abs(sample.seconds - seconds) * (this.measuredHz ?? this.setup.requestedHz) > 1.5;
+    return inGap ? null : sample;
   }
 
   /** Stores a sample. False = the bytes cannot be a sample of this recording. */
@@ -146,6 +156,7 @@ export class Recording {
   }
 
   end(reason: string): void {
+    this.silent = false;
     this.endReason ??= reason;
   }
 }

@@ -107,13 +107,15 @@ async function connect(): Promise<void> {
         if (!(error instanceof RefusalError && error.canStop)) throw error;
         connecting = false;
         render();
+        // The person has allowed the stop, and the stream still runs. The same question again would not help.
+        if (allowStopOf && (error.reason === allowStopOf || error.reason === 'stream in progress')) throw new TransportError('The board did not stop its stream. Unplug it and plug it in again, then connect again.');
         if (!(await ask(refusalText(error)))) return;
         allowStopOf = error.reason;
         continue;
       }
-      if (session) next.continue(session);
+      const chosen = session !== null && next.continue(session) ? session.choice : { analog: next.analogFound };
       session = next;
-      return choose({ analog: next.analogFound });
+      return choose(chosen);
     }
   } catch (error) {
     connecting = false;
@@ -137,10 +139,12 @@ async function start(): Promise<void> {
 
 async function leave(): Promise<void> {
   if (!(await mayDiscard(session!.phase === 'closed' ? 'Discard the recording' : 'Disconnect and discard'))) return;
+  const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
   session = shown = null;
   render();
   if (text) await ask(text);
+  else if (!simulated && phase !== 'closed') toast('The board is disconnected. Other programs can use it now.');
 }
 
 /** Shows a question. Resolves to true for the second answer, which is the one that changes something. */
@@ -383,21 +387,23 @@ function setText(target: Element, text: string): void {
 }
 
 /** The value of each input at a time, in the order of the strips. */
-function valuesAt(recording: Recording, seconds: number): { seconds: number; values: string[] } {
+function valuesAt(recording: Recording, asked: number): { seconds: number; values: string[] } {
   const { analog, digital } = recording.setup;
-  const sample = recording.store.at(seconds)!;
+  const { seconds, codes, levels } = recording.at(asked) ?? { seconds: asked, codes: [], levels: null };
   const missing = '–';
   return {
-    seconds: sample.seconds,
+    seconds,
     values: [
-      ...analog.map(({ gain, offset }, i) => (sample.codes[i] === null ? missing : (sample.codes[i] * gain + offset).toFixed(3))),
-      ...digital.map(({ channel }) => (sample.levels === null ? missing : sample.levels & (1 << channel) ? 'High' : 'Low')),
+      ...analog.map(({ gain, offset }, i) => ((codes[i] ?? null) === null ? missing : (codes[i]! * gain + offset).toFixed(3))),
+      ...digital.map(({ channel }) => (levels === null ? missing : levels & (1 << channel) ? 'High' : 'Low')),
     ],
   };
 }
 
 function showValues(recording: Recording): void {
   const { values } = valuesAt(recording, chart.cursor ?? time.view.end);
+  // An old value would look like the one of this moment.
+  if (recording.silent && time.following && chart.cursor === null) values.fill('–');
   for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) setText(output, values[i] ?? '');
 }
 
@@ -436,7 +442,8 @@ function frame(now: number): void {
   previousFrame = now;
   if (!shown || shown.samples === 0) return;
   time.advance(elapsed, shown.store.latest, !shown.ended);
-  chart.cursor = time.reading === null ? null : shown.store.at(chart.timeAt(time.reading, time.view))!.seconds;
+  const asked = time.reading === null ? null : chart.timeAt(time.reading, time.view);
+  chart.cursor = asked === null ? null : shown.at(asked)?.seconds ?? asked;
   chart.draw(time.view, time.following);
   if (time.reading !== null || now - previousText > 100) showValues(shown);
   if (now - previousText > 100) {
