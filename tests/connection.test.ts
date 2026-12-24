@@ -401,6 +401,19 @@ test('connecting, releasing and losing a board', { concurrency: true }, async (t
     assert.equal(restarted.mask, 0b100);
   });
 
+  it('INV-043: a board without a serial number is not taken for the one before', async () => {
+    const first = await connect({ mask: 0b1 });
+    first.session.board.serial = '';
+    await first.session.choose({ analog: 0b1000, digital: 0 });
+    first.link.cut('The board was unplugged or restarted.');
+    const second = await connect({ mask: 0b100001 });
+    second.session.board.serial = '';
+    assert.equal(second.session.continue(first.session), false);
+    await second.session.choose({ analog: 0b1000, digital: 0 });
+    await second.session.release();
+    assert.equal(second.board.mask, 0b100001);
+  });
+
   it('INV-012: a board that falls silent while it connects did not answer, and is not too old', async () => {
     const { session, link } = prepare();
     link.lose = { test: (command) => link.sent.some((one) => one.includes('SYSInfoPB')) && !command.includes('SYSInfoPB') };
