@@ -36,7 +36,7 @@ Object.assign(globalThis, {
   Path2D: Path, devicePixelRatio: 1, ResizeObserver: class { observe(): void {} },
   matchMedia: () => ({ addEventListener() {} }),
   getComputedStyle: (probe: { style: { color: string } }) => ({ color: probe.style.color }),
-  document: { createElement: () => ({ style: {}, remove() {} }), body: { appendChild: (element: unknown) => element } },
+  document: { createElement: () => ({ style: { setProperty() {} }, remove() {} }), body: { appendChild: (element: unknown) => element } },
 });
 const { Chart } = await import('../src/ui/chart.ts');
 

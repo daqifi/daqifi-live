@@ -2,19 +2,23 @@
 
 ## The demo in this repository, with the simulated board only
 
-These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
+These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
 
 | Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
 | --- | --- | --- | --- | --- | --- |
 | 0 | 10 s | no | 60 | 8% | 0 |
-| 16 | 10 s | no | 60 | 9% | 0 |
+| 16 | 10 s | no | 60 | 10% | 0 |
 | 16 | 10 s | 4 times | 60 | 34% | 0 |
-| 16 | 1 s | 4 times | 60 | 43% | 0 |
-| 16 | 10 s | 6 times | 60 | 52% | 0 |
+| 16 | 1 s | 4 times | 60 | 38% | 0 |
+| 16 | 10 s | 6 times | 60 | 50% | 0 |
 
 - One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB. The whole page took 53 MB at the start and 480 MB after 15 minutes. It does not grow after the end.
 - That recording was saved as a file of 881 MB in 11 seconds, with 5,648,384 rows. The page stopped for up to 0.5 seconds during the save. After a change, a file of 623 MB stopped it for 0.03 seconds. Repeat the run with `npm run measure -- soak 30`.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
+- A person can do a whole visit with the keyboard. A test does that, from the connection to the saved file and the release.
+- Text has a contrast of at least 4.5 to 1 and marks have at least 3 to 1, in the light and the dark colours. A test calculates it from the style.
+- The page works at 320 pixels, as with a zoom of 400 % on a laptop, and in the high-contrast colours of the system.
+- No person has used the page with a screen reader yet. The tests check names, roles and what speaks by itself.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
 - No run of this repository has used a real board. The proof of concept did.
 
