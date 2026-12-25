@@ -52,6 +52,8 @@ async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, 
   t.after(() => assert.deepEqual(errors, []));
   // A test cannot answer the save dialog of the system. Without it the page downloads the file.
   await page.addInitScript(`delete window.showSaveFilePicker; ${init}`);
+  // Playwright does not report each error of the page in each browser.
+  await page.addInitScript(() => addEventListener('error', ({ message }) => console.error(message)));
   await page.goto(url + query);
   return page;
 }
@@ -102,7 +104,11 @@ const highestRate = (page: Page, text: string | RegExp): Promise<unknown> =>
 
 // In Firefox a page that opens can take the keyboard focus from another one.
 const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
-test('the page', { concurrency }, async (t) => {
+test('the page', { concurrency }, async (suite) => {
+  // The limit on the command line is for all of them together. One after the other, they take minutes.
+  const t = {
+    test: (name: string, run: (t: TestContext) => Promise<void>, skip: string | false = false) => suite.test(name, { timeout: 90_000, skip }, run),
+  };
   void t.test('INV-001, INV-002, INV-003, INV-004, INV-040, INV-041: the demo needs no board, no Web Serial and no network', async (t) => {
     const page = await open(t, { init: 'delete Navigator.prototype.serial;' });
     const requests: string[] = [];
@@ -891,7 +897,7 @@ test('the page', { concurrency }, async (t) => {
     await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
   });
 
-  void t.test('INV-042: a recording that is discarded leaves the memory', { skip: engine !== 'chrome' && 'only Chrome tells its memory' }, async (t) => {
+  void t.test('INV-042: a recording that is discarded leaves the memory', async (t) => {
     const page = await openDemo(t);
     const devtools = await page.context().newCDPSession(page);
     const kept = async (): Promise<number> => {
@@ -910,7 +916,7 @@ test('the page', { concurrency }, async (t) => {
     await page.click('#leave');
     await page.waitForSelector('#welcome:visible');
     assert.ok(await kept() < 0.3, `${await kept()} MB`);
-  });
+  }, engine !== 'chrome' && 'only Chrome tells its memory');
 
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
     const missing = await open(t, { init: 'delete Navigator.prototype.serial;' });

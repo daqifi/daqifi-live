@@ -399,8 +399,9 @@ function valuesAt(recording: Recording, asked: number): { seconds: number; value
       ...digital.map(({ channel }) => (levels === null ? missing : levels & (1 << channel) ? 'High' : 'Low')),
     ],
     ranges: analog.map((_, i) => {
-      const range = time.reading === null || (codes[i] ?? null) === null ? null : chart.rangeAt(i, seconds, time.view);
-      return range === null ? '' : range.map((volts) => volts.toFixed(3)).join(' to ');
+      const code = codes[i] ?? null;
+      const range = time.reading === null || code === null ? null : chart.rangeAt(i, time.reading, time.view, code);
+      return range?.map((volts) => volts.toFixed(3)).join(' to ') ?? '';
     }),
   };
 }

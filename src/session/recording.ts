@@ -36,7 +36,8 @@ export interface RecordingSetup {
 export class Recording {
   readonly setup: RecordingSetup;
   readonly store: SampleStore;
-  readonly startedAt = new Date();
+  /** In the time zone of that moment: the computer can be in another one when the person saves. */
+  readonly startedAt = localTime(new Date());
   /** Samples that arrived without a value for a chosen input. */
   incomplete = 0;
   /** Parts of the stream that had to be skipped. */
@@ -159,6 +160,14 @@ export class Recording {
     this.silent = false;
     this.endReason ??= reason;
   }
+}
+
+/** Local time with its difference from UTC, for a file name. Without it, the hour when the clocks go back comes two times. */
+function localTime(date: Date): string {
+  const ahead = -date.getTimezoneOffset();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const zone = `${ahead < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(ahead) / 60))}${pad(Math.abs(ahead) % 60)}`;
+  return date.toLocaleString('sv').replace(/[: ]/g, '-') + zone; // Swedish writes 2026-12-23 14:05:09
 }
 
 export const MEMORY_FULL = 'memory full';

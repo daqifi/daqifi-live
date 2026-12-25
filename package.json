@@ -13,7 +13,7 @@
     "start": "node build.mjs && node serve.mjs",
     "check": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=60000 \"tests/*.test.ts\"",
-    "test:browser": "node build.mjs && node --test --test-force-exit --test-timeout=180000 \"tests/browser/*.test.ts\"",
+    "test:browser": "node build.mjs && node --test --test-force-exit --test-timeout=480000 \"tests/browser/*.test.ts\"",
     "faults": "node bench/faults.ts",
     "prove-csv": "CSV_MINUTES=18 node --test tests/csv.test.ts",
     "try-board": "node bench/try-board.ts",

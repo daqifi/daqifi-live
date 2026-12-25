@@ -85,16 +85,41 @@ test('INV-029: one high sample in a minute reaches the top of the strip, at ever
   }
 });
 
+/** What the page shows when the pointer is `x` pixels from the left. */
+function read(recording: Recording, { chart, view }: ReturnType<typeof draw>, x: number) {
+  const code = recording.at(chart.timeAt(x, view))?.codes[0] ?? null;
+  return { volts: code === null ? null : code * 5 / 4096, range: code === null ? null : chart.rangeAt(0, x, view, code) };
+}
+const highest = (points: [number, number][]) => points.reduce((top, point) => (point[1] < top[1] ? point : top));
+
 test('INV-082: the reading line on a peak has the value of the peak, at every zoom', () => {
   const recording = record(60_000, (n) => ({ code: n === 59_700 ? 4095 : 2000 + (n % 7) }));
   for (const span of WINDOWS) {
-    const { lines, chart, view } = draw(recording, span);
-    const [x] = lines[0].reduce((top, point) => (point[1] < top[1] ? point : top));
+    const drawing = draw(recording, span);
+    const [x] = highest(drawing.lines[0]);
     // A pointer is seldom exactly on a line that is two pixels wide.
     for (const pointer of [Math.floor(x), Math.ceil(x)]) {
-      const [low, high] = chart.rangeAt(0, chart.timeAt(pointer, view), view)!;
+      const [low, high] = read(recording, drawing, pointer).range!;
       assert.equal(high, 4095 * 5 / 4096, `${span} s, ${pointer}`);
       assert.ok(low >= 2000 * 5 / 4096 && low <= 2006 * 5 / 4096, `${span} s: ${low}`);
+    }
+    assert.ok(read(recording, drawing, Math.floor(x) - 3).range![1] < 2.5, `${span} s: the peak is three pixels away`);
+  }
+});
+
+test('INV-082: a peak beside a gap has its value where the strip shows it', () => {
+  // The strip moves the slots beside a gap by one pixel, so that the gap can be seen.
+  for (const peak of [2797, 2801]) {
+    for (const from of [0, 11, 23, 37, 52]) {
+      const recording = record(3000 + from, (n) => (n >= 2798 && n <= 2800 ? null : { code: n === peak ? 4095 : 2048 }));
+      for (const span of [5, 10, 30, 60]) {
+        const drawing = draw(recording, span);
+        const [x] = highest(drawing.lines.flat());
+        // The time of the pointer can be in the gap, where no value is shown. The next pixel is then outside it.
+        const here = read(recording, drawing, Math.round(x));
+        const { range } = here.volts === null ? read(recording, drawing, Math.round(x) + (peak < 2798 ? -1 : 1)) : here;
+        assert.equal(range?.[1], 4095 * 5 / 4096, `${peak} of ${3000 + from}, ${span} s, ${x}`);
+      }
     }
   }
 });
@@ -102,23 +127,19 @@ test('INV-082: the reading line on a peak has the value of the peak, at every zo
 test('INV-082: the sample at the reading line is never outside the lowest and the highest value', () => {
   const recording = record(60_000, (n) => ({ code: (n * 2654435761) % 4096 }));
   for (const span of WINDOWS) {
-    const { chart, view } = draw(recording, span, { end: 59.4567 });
+    const drawing = draw(recording, span, { end: 59.4567 });
     for (let x = 0; x <= 900; x += 0.5) {
-      const { seconds, codes } = recording.at(chart.timeAt(x, view))!;
-      const [low, high] = chart.rangeAt(0, seconds, view)!;
-      const volts = codes[0]! * 5 / 4096;
-      assert.ok(low <= volts && volts <= high, `${span} s, ${x}: ${volts} is not from ${low} to ${high}`);
+      const { volts, range } = read(recording, drawing, x);
+      const [low, high] = range!;
+      assert.ok(low <= volts! && volts! <= high, `${span} s, ${x}: ${volts} is not from ${low} to ${high}`);
     }
   }
 });
 
-test('INV-082: there is no lowest and highest value for one sample in a pixel, or for none', () => {
-  const recording = record(60_000, (n) => (n > 30_000 && n < 40_000 ? null : { code: 2048 }));
-  const close = draw(recording, 0.5);
-  assert.equal(close.chart.rangeAt(0, 59.8, close.view), null);
-  const wide = draw(recording, 60);
-  assert.equal(wide.chart.rangeAt(0, 35, wide.view), null);
-  assert.deepEqual(wide.chart.rangeAt(0, 50, wide.view), [2.5, 2.5]);
+test('INV-082: one sample in a pixel has no lowest and highest value', () => {
+  const recording = record(60_000, () => ({ code: 2048 }));
+  assert.equal(read(recording, draw(recording, 0.5), 500).range, null);
+  assert.deepEqual(read(recording, draw(recording, 60), 500).range, [2.5, 2.5]);
 });
 
 test('INV-065: a line that is high for one sample in a minute shows a pulse, at every zoom', () => {

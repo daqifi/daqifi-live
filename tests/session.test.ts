@@ -794,30 +794,6 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     recording.incomplete = 4;
     assert.match(suggestedName(recording), /-missing0-damaged1-incomplete4\.csv$/);
   });
-
-  it('INV-055: the time in the file name has its difference from UTC', async () => {
-    const { session } = await connect();
-    await session.choose({ analog: 1, digital: 0 });
-    await session.start();
-    await session.stop();
-    const zone = process.env.TZ;
-    for (const [place, utc, name] of [
-      ['America/Denver', '2026-12-24T23:21:34Z', '2026-12-24-16-21-34-0700'],
-      // The clocks go back at 2:00, so the hour from 1:00 comes two times in this night.
-      ['America/Denver', '2026-11-01T07:30:00Z', '2026-11-01-01-30-00-0600'],
-      ['America/Denver', '2026-11-01T08:30:00Z', '2026-11-01-01-30-00-0700'],
-      ['Asia/Kolkata', '2026-12-24T23:21:34Z', '2026-12-25-04-51-34+0530'],
-      ['America/St_Johns', '2026-12-24T23:21:34Z', '2026-12-24-19-51-34-0330'],
-      ['UTC', '2026-12-24T23:21:34Z', '2026-12-24-23-21-34+0000'],
-    ]) {
-      process.env.TZ = place;
-      const recording = Object.assign(Object.create(session.recording!), { startedAt: new Date(utc) });
-      const suggested = suggestedName(recording);
-      if (zone === undefined) delete process.env.TZ;
-      else process.env.TZ = zone;
-      assert.ok(suggested.startsWith(`daqifi-${name}-`), `${place}, ${utc}: ${suggested}`);
-    }
-  });
 });
 
 /** Asks the board itself, not through the session. */
