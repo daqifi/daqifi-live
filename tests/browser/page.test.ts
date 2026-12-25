@@ -231,7 +231,66 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForFunction(() => document.querySelector('#reading')!.textContent !== '');
     await page.dispatchEvent('#plot', 'pointerleave'); // a browser can send it late
     await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
-    assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts, DIO0 (High|Low)\.$/);
+    assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts(, from \d\.\d{3} to \d\.\d{3})?, DIO0 (High|Low)\.$/);
+  });
+
+  void t.test('INV-082: the reading line shows the lowest and the highest volts of its pixel', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 2000);
+    await stop(page);
+    const texts = (): Promise<string[]> => page.locator('#gutter .range').allInnerTexts();
+    assert.deepEqual(await texts(), ['', '', '', '']); // the reading line is not there, and the digital line has none
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.click('#span label:last-of-type');
+    await page.mouse.move(box.x + box.width - 25, box.y + 40);
+    await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent !== '');
+    const volts = (await page.locator('#gutter output').allInnerTexts()).map(Number);
+    for (const [i, text] of (await texts()).entries()) {
+      const [, low, high] = /^(-?\d\.\d{3}) to (-?\d\.\d{3})$/.exec(text) ?? assert.fail(text);
+      assert.ok(Number(low) <= volts[i] && volts[i] <= Number(high), `${text}: ${volts[i]}`);
+    }
+    // A screen reader gets the same.
+    await page.focus('#plot');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /AI0 \d\.\d{3} volts, from \d\.\d{3} to \d\.\d{3}, AI1/.test(document.querySelector('#reading')!.textContent!));
+    await page.mouse.move(5, 5);
+    await page.locator('#plot').blur();
+    await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent === '');
+  });
+
+  void t.test('INV-082: the lowest and the highest volts fit beside each strip and move nothing', async (t) => {
+    for (const [width, inputs] of [[1366, 4], [1366, 16], [740, 4], [740, 16]]) {
+      const page = await openDemo(t, { viewport: { width, height: 900 } });
+      if (inputs === 16) {
+        await page.click('#run');
+        await page.click('#analog button >> nth=0');
+        await highestRate(page, /Hz/);
+        await page.click('#run');
+        await strips(page, 17);
+      }
+      await recorded(page, 1000);
+      await stop(page);
+      await page.click('#span label:last-of-type');
+      const lanes = () => page.locator('.lane').evaluateAll((all) => all.map((lane) => {
+        const inside = [...lane.children].filter((part) => part.getClientRects().length > 0).map((part) => part.getBoundingClientRect());
+        const { top, bottom, right } = lane.getBoundingClientRect();
+        const apart = inside.every((a, i) => inside.slice(i + 1).every((b) =>
+          a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 1.5 || b.bottom <= a.top + 1.5));
+        const fits = inside.every((part) => part.top >= top - 1.5 && part.bottom <= bottom + 1.5 && part.right <= right);
+        return { apart, fits, value: Math.round(lane.querySelector('output')!.getBoundingClientRect().top) };
+      }));
+      const before = await lanes();
+      await page.locator('#plot').scrollIntoViewIfNeeded();
+      const moved = (await lanes())[0].value - before[0].value;
+      const box = (await page.locator('#plot').boundingBox())!;
+      await page.mouse.move(box.x + box.width - 20, box.y + 40);
+      await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent !== '');
+      for (const [i, { apart, fits, value }] of (await lanes()).entries()) {
+        const what = `${width} px, AI${i} of ${inputs}`;
+        assert.deepEqual([apart, fits], [true, true], what);
+        if (width > 760) assert.ok(Math.abs(value - moved - before[i].value) <= 1, `${what}: ${before[i].value} to ${value}`);
+      }
+    }
   });
 
   void t.test('INV-030, INV-032: a gap has no values, and a silent board shows no old ones as new', async (t) => {
@@ -254,6 +313,7 @@ test('the page', { concurrency }, async (t) => {
     const box = (await page.locator('#plot').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + 40);
     await noValue();
+    assert.equal(await page.locator('#gutter .range').first().innerText(), '');
     await page.mouse.move(box.x + box.width - 30, box.y + 40);
     await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
   });

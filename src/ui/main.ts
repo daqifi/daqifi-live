@@ -350,7 +350,7 @@ function show(recording: Recording): void {
     text.title = label;
     const value = element('output', '', '–');
     value.setAttribute('aria-live', 'off'); // a screen reader would read every change of every input
-    row.append(element('b', '', name), text, value);
+    row.append(element('b', '', name), text, ...(kind === 'lane' ? [element('span', 'range')] : []), value);
     return row;
   };
   const { analog, digital } = recording.setup;
@@ -387,8 +387,8 @@ function setText(target: Element, text: string): void {
   if (target.textContent !== text) target.textContent = text;
 }
 
-/** The value of each input at a time, in the order of the strips. */
-function valuesAt(recording: Recording, asked: number): { seconds: number; values: string[] } {
+/** The value of each input at a time, in the order of the strips. At the reading line, the analog inputs also have a range. */
+function valuesAt(recording: Recording, asked: number): { seconds: number; values: string[]; ranges: string[] } {
   const { analog, digital } = recording.setup;
   const { seconds, codes, levels } = recording.at(asked) ?? { seconds: asked, codes: [], levels: null };
   const missing = '–';
@@ -398,14 +398,19 @@ function valuesAt(recording: Recording, asked: number): { seconds: number; value
       ...analog.map(({ gain, offset }, i) => ((codes[i] ?? null) === null ? missing : (codes[i]! * gain + offset).toFixed(3))),
       ...digital.map(({ channel }) => (levels === null ? missing : levels & (1 << channel) ? 'High' : 'Low')),
     ],
+    ranges: analog.map((_, i) => {
+      const range = time.reading === null || (codes[i] ?? null) === null ? null : chart.rangeAt(i, seconds, time.view);
+      return range === null ? '' : range.map((volts) => volts.toFixed(3)).join(' to ');
+    }),
   };
 }
 
 function showValues(recording: Recording): void {
-  const { values } = valuesAt(recording, chart.cursor ?? time.view.end);
+  const { values, ranges } = valuesAt(recording, chart.cursor ?? time.view.end);
   // An old value would look like the one of this moment.
   if (recording.silent && time.following && chart.cursor === null) values.fill('–');
   for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) setText(output, values[i] ?? '');
+  for (const [i, range] of [...$('gutter').querySelectorAll('.range')].entries()) setText(range, ranges[i]);
 }
 
 let readTimer = 0;
@@ -414,11 +419,11 @@ function readAloud(): void {
   clearTimeout(readTimer);
   readTimer = window.setTimeout(() => {
     if (!shown || shown.samples === 0 || time.reading === null) return;
-    const { seconds, values } = valuesAt(shown, chart.timeAt(time.reading, time.view));
+    const { seconds, values, ranges } = valuesAt(shown, chart.timeAt(time.reading, time.view));
     const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
     const units = shown.setup.analog.length;
     $('reading').textContent = `${seconds.toFixed(3)} seconds. ${names.map((name, i) =>
-      `${name} ${values[i] === '–' ? 'missing' : `${values[i]}${i < units ? ' volts' : ''}`}`).join(', ')}.`;
+      `${name} ${values[i] === '–' ? 'missing' : `${values[i]}${i < units ? ' volts' : ''}${ranges[i] ? `, from ${ranges[i]}` : ''}`}`).join(', ')}.`;
   }, 400);
 }
 

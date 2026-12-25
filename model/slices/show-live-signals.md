@@ -2,13 +2,7 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Experimenter → Recording
-status: ready-to-implement
-ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-24
-ratifiedHash: sha256:0fca900b9f7fd4fed69a4f54bfdf5f6ce285c9c07ff55c5764c36669146ea25e
-ratifiedSections: (preamble)=622c4eb7ff407821; Drawing contract=402cd7d44514784f; Invariants=2c4f2e7e60b78461; Open Questions=1aface390f0aba9c; Scenarios=54028a3a27fb6b53
-reviewedBy: Tyler Kron
-reviewedOn: 2026-12-24
+status: draft
 version: 1
 ---
 
@@ -22,6 +16,7 @@ Answer one question: what does the signal look like now, and what did it look li
 - INV-029 — Show every peak in the window, at every zoom.
 - INV-065 — Show each digital line as high or low. Show every change in the window, at every zoom.
 - INV-030 — Show missing samples as a gap in the line, at every zoom.
+- INV-082 — At the reading line, show the volts of the nearest sample. If a pixel covers more than one sample, also show the lowest and highest volts that the strip shows within one pixel of the line.
 - INV-031 — Draw at 60 frames per second with 16 analog inputs and 16 digital lines on the slowest supported computer.
 
 ## Scenarios
@@ -31,9 +26,12 @@ Answer one question: what does the signal look like now, and what did it look li
 | One sample in ten seconds is a spike | The person looks at the 60 second window | Show the spike. |
 | `DIO0` is high for one sample in ten seconds | The person looks at the 60 second window | Show the pulse. |
 | `AI0` and `DIO0` are recorded | The person moves the reading line | Show the volts and the level at the same time stamp. |
+| `AI0` is 1.232 V at the reading line, and the strip goes from 0.940 V to a peak of 4.100 V there | The person looks at the values | Show `1.232 V`, and `0.940 to 4.100 V` next to it. |
+| A pixel covers one sample or less | The person moves the reading line | Show only the volts of the sample. |
+| A reading of `AI0` is missing at the reading line | The person looks at the values | Show no value, and no lowest and highest volts. |
 | A digital value is missing | The person looks at that time | Show a gap, and not a low level. |
 | A recording runs | The person drags the strip back | Hold that moment on the screen and keep recording. Offer a way back to live. |
-| A person uses only the keyboard | They move the reading line | Show the time and the value of each input. |
+| A person uses only the keyboard | They move the reading line | Show the time and the value of each input, with the lowest and highest volts of INV-082. A screen reader says the same. |
 | The screen is 1366 x 768 | 16 analog inputs are shown | Show every strip and its value without scrolling. |
 | The screen is 1366 x 768 | 16 analog inputs and 16 digital lines are shown | Keep the digital lines together in one block. The strips may scroll. |
 | 100 samples are missing | The person looks at that time | Show a gap. |
@@ -46,6 +44,7 @@ Draw a digital line with two fixed levels. The voltage scale does not apply to i
 
 ## Open Questions
 
+- [ ] Must a digital line also say that both levels are in the pixel? It now shows the level of the nearest sample, so a short pulse on the strip can read `Low`. Recommendation: yes, as the next change. The decision of 2026-12-24 had only the volts in it.
 - [ ] Which computer is the slowest that we support? The proof of concept reached 60 frames per second with a processor slowed down four times. Test a real Chromebook to set this limit.
 - [ ] What does a digital line show when nothing is connected to it? Check on a board, and explain it on the page if the level is not stable.
 - [ ] How accurate are the volts? No known voltage has been connected yet. Measure at least three voltages per input before we state an accuracy.

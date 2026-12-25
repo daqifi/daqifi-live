@@ -90,6 +90,25 @@ export class Chart {
     return view.end - view.span * (1 - x / this.plotWidth);
   }
 
+  /**
+   * The lowest and highest volts that the strip shows at a time, up to one pixel to each side: a pointer is seldom
+   * exactly on a peak. It reads the slots of the last drawing. Null when a pixel has no more than one sample.
+   */
+  rangeAt(lane: number, seconds: number, view: View): [number, number] | null {
+    const { recording, min, max, plotWidth, firstSlot } = this;
+    const perColumn = view.span / plotWidth;
+    if (!recording || (recording.measuredHz ?? recording.setup.requestedHz) * perColumn <= 1) return null;
+    const columns = Math.ceil(plotWidth) + 1;
+    const column = Math.floor(seconds / perColumn) - firstSlot;
+    let [low, high] = [32767, -32768];
+    for (let i = Math.max(0, column - 1); i <= Math.min(columns - 1, column + 1); i++) {
+      low = Math.min(low, min[lane * columns + i]);
+      high = Math.max(high, max[lane * columns + i]);
+    }
+    const { gain, offset } = recording.setup.analog[lane];
+    return high < low ? null : [low * gain + offset, high * gain + offset];
+  }
+
   show(recording: Recording): void {
     this.recording = recording;
     this.ranges = recording.setup.analog.map(() => [...FULL_SCALE]);

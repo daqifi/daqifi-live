@@ -35,8 +35,12 @@ export function* csvParts({ setup, store }: Recording): Generator<string> {
 /** The facts of the recording go into the name, because the file itself starts with the columns. */
 export function suggestedName({ setup, startedAt, missing, damaged, incomplete }: Recording): string {
   const time = startedAt.toLocaleString('sv').replace(/[: ]/g, '-'); // Swedish writes 2026-12-23 14:05:09
+  // Without the difference from UTC, two recordings can get the same name in the night when the clocks go back.
+  const ahead = -startedAt.getTimezoneOffset();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const zone = `${ahead < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(ahead) / 60))}${pad(Math.abs(ahead) % 60)}`;
   return `${[
-    'daqifi', ...(setup.simulated ? ['simulated'] : []), time, `${setup.requestedHz}Hz`, `fw${setup.firmware}`, `missing${missing}`,
+    'daqifi', ...(setup.simulated ? ['simulated'] : []), `${time}${zone}`, `${setup.requestedHz}Hz`, `fw${setup.firmware}`, `missing${missing}`,
     ...(damaged > 0 ? [`damaged${damaged}`] : []), ...(incomplete > 0 ? [`incomplete${incomplete}`] : []),
   ].join('-')}.csv`;
 }
