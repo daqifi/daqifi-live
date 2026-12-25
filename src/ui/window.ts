@@ -30,6 +30,11 @@ export class TimeWindow {
     this.onMove();
   }
 
+  set span(seconds: number) {
+    this.view.span = seconds;
+    if (!this.following) this.moveTo(this.view.end); // a longer window would else begin before the recording
+  }
+
   /** Moves with the clock and is pulled gently to the newest sample, because bytes arrive in lumps. */
   advance(elapsed: number, latest: number, running: boolean): void {
     const { view } = this;

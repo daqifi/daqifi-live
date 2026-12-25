@@ -9,17 +9,18 @@
   --paper: light-dark(#fbfdfd, #131e26);
   --ink: light-dark(#10212c, #e6eef2);
   --ink-2: light-dark(#425965, #a3b6c0);
-  --ink-3: light-dark(#5b717d, #8499a4);
+  --ink-3: light-dark(#546a76, #8499a4);
+  --edge: light-dark(#667a85, #6e838e);
   --line: light-dark(#cbd6dc, #2b3a44);
   --grid: light-dark(#e6edf0, #1c2932);
-  --blue: light-dark(#0b6fa8, #2b9fdc);
+  --blue: light-dark(#0a6da6, #2b9fdc);
   --blue-deep: light-dark(#095a89, #57b6e8);
   --on-blue: light-dark(#ffffff, #06141c);
   --trace: var(--blue);
-  --trace-fill: light-dark(rgb(11 111 168 / 0.16), rgb(43 159 220 / 0.24));
+  --trace-fill: light-dark(rgb(10 109 166 / 0.16), rgb(43 159 220 / 0.24));
   --stop: light-dark(#b3372b, #ef7d70);
   --good: light-dark(#17713f, #5cc98b);
-  --warn: light-dark(#8a5a00, #e7b04c);
+  --warn: light-dark(#7a4f00, #e7b04c);
   --control: 36px;
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -65,6 +66,7 @@ button.primary:hover:enabled, button.run:hover:enabled { background: var(--blue-
 .board { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
 #board-name { font-weight: 600; }
 #board-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--good); }
+#board.gone #board-name::before { background: var(--ink-3); }
 #board-detail { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
 #simulated { padding: 1px 8px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); font-weight: 600; font-size: 13px; }
 .bar-end { display: flex; gap: 4px; margin-left: auto; }
@@ -88,7 +90,7 @@ button.primary:hover:enabled, button.run:hover:enabled { background: var(--blue-
 .run.running:hover:enabled { background: var(--stop); border-color: var(--stop); filter: brightness(0.92); }
 .run.running i { width: 10px; height: 10px; border: 0; border-radius: 1px; background: currentColor; }
 .field { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 14px; }
-select { width: 178px; height: var(--control); padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 15px; }
+select { width: 178px; height: var(--control); padding: 0 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 15px; }
 select:disabled { opacity: 0.6; }
 .segments { display: flex; align-items: center; height: var(--control); border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 3px; }
 .segments b { font-weight: inherit; padding: 0 8px 0 6px; color: var(--ink-2); font-size: 14px; }
@@ -96,8 +98,8 @@ select:disabled { opacity: 0.6; }
 .segments input { position: absolute; opacity: 0; }
 .segments span { display: block; padding: 0 10px; border-radius: 4px; line-height: 30px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .segments span:hover { color: var(--ink); }
-.segments input:checked + span { background: var(--paper); color: var(--ink); font-weight: 600; }
-.segments input:focus-visible + span { outline: 2px solid var(--blue); }
+.segments input:checked + span { background: var(--paper); box-shadow: 0 0 0 1px var(--edge); color: var(--ink); font-weight: 600; }
+.segments input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 1px; }
 .note { min-width: 0; font-size: 13px; line-height: 1.3; color: var(--ink-3); }
 #live { color: var(--blue); }
 
@@ -124,6 +126,7 @@ select:disabled { opacity: 0.6; }
 /* --- chart --- */
 .chart { position: relative; display: grid; grid-template: minmax(0, 1fr) 24px / var(--names) minmax(0, 1fr); --names: 190px; min-height: 0; border-radius: 8px; background: var(--paper); overflow: hidden; }
 .strips { grid-column: 1 / -1; display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-content: start; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.blank .strips, .blank .axis-start, .blank #axis { visibility: hidden; }
 .gutter { height: var(--strips-height); border-right: 1px solid var(--line); }
 .gutter:empty { border-right-color: transparent; }
 .axis-start { border: solid var(--line); border-width: 1px 1px 0 0; }
@@ -156,9 +159,26 @@ output { font: 500 14px/1.2 var(--mono); text-align: right; }
 .facts [data-state="bad"] dd { color: var(--stop); }
 .facts [data-state="bad"] dd::before { content: "! "; }
 .facts [data-state="warn"] dd { color: var(--warn); }
-.ended { padding-bottom: 2px; font-weight: 600; }
+.ended { font-weight: 600; }
+
+.welcome .hint a, dialog a { color: var(--blue-deep); }
+dialog { width: min(500px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 16px 60px rgb(0 0 0 / 0.35); }
+dialog::backdrop { background: light-dark(rgb(16 33 44 / 0.4), rgb(0 0 0 / 0.6)); }
+dialog h2 { font-size: 20px; line-height: 1.25; text-wrap: balance; }
+dialog p { margin: 10px 0; color: var(--ink-2); }
+.answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 .toast { position: fixed; left: 50%; bottom: 52px; translate: -50% 0; max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 8px 28px rgb(0 0 0 / 0.28); }
+
+/* The high-contrast colours of Windows remove backgrounds, and these say what is chosen or recorded. */
+@media (forced-colors: active) {
+  :root { --paper: Canvas; --ink: CanvasText; --ink-3: CanvasText; --line: CanvasText; --grid: color-mix(in srgb, GrayText 35%, Canvas); --trace: Highlight; --trace-fill: color-mix(in srgb, Highlight 25%, Canvas); }
+  .pin input:checked ~ i, .segments input:checked + span, #board-name::before { forced-color-adjust: none; }
+  .pin input:checked ~ i, #board-name::before { background: Highlight; border-color: Highlight; }
+  .segments input:checked + span { background: Highlight; color: HighlightText; }
+  .run i { forced-color-adjust: none; color: ButtonText; }
+  #plot { border-block: 1px solid; }
+}
 
 @media (max-width: 1080px) {
   .controls { flex-wrap: wrap; gap: 8px 12px; }
@@ -172,20 +192,31 @@ output { font: 500 14px/1.2 var(--mono); text-align: right; }
   .bar-end { gap: 0; }
   .bar-end button { padding: 0 7px; font-size: 14px; white-space: nowrap; }
   #simulated { padding: 1px 6px; font-size: 12px; white-space: nowrap; }
-  .segments b { display: none; }
+  .segments b { padding: 0 4px; font-size: 12px; }
   .segments span { padding: 0 7px; }
   .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); }
   .terminals { grid-template: auto / minmax(0, 1fr); gap: 6px; }
-  .bank { flex-direction: row; align-items: center; }
-  .bank h3 { display: none; }
-  .pins { grid-template: repeat(2, 32px) / repeat(8, 1fr); }
+  .bank { flex-flow: row wrap; align-items: center; }
+  .bank h3 { flex-basis: 100%; padding-bottom: 1px; }
+  .pins { grid-template: repeat(2, 32px) / repeat(8, 1fr); min-width: 0; }
   .pin { flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 10px; }
   .pin i { width: 10px; height: 10px; }
-  .bank-all { flex-direction: column; width: 50px; }
+  .bank-all { flex: none; flex-direction: column; gap: 2px; width: 50px; }
+  .bank-all button { flex: none; }
   .chart { --names: 104px; }
   .lane, .line { grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding: 0 6px; }
   .label { display: none; }
   .welcome-text { padding: 24px; justify-content: flex-start; }
   #backdrop { mask-image: linear-gradient(180deg, transparent 55%, #000 80%); }
   .facts { gap: 0 14px; }
+}
+/* The loss and the state of the file stay in sight, if there is room for them. */
+@media (max-width: 760px) and (min-height: 480px) {
+  html { scroll-padding-bottom: 72px; }
+  .footer { position: sticky; bottom: 0; z-index: 1; margin: 0 -12px; padding: 6px 16px; background: var(--bench); }
+}
+/* A phone in the hand, or a zoom of 400 % on a laptop. */
+@media (max-width: 420px) {
+  .bar { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 6px; }
+  .pins { grid-template: repeat(4, 32px) / repeat(4, 1fr); }
 }

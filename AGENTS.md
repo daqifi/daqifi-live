@@ -42,8 +42,10 @@ npm ci
 npm run check
 npm test
 npm run test:browser
-em_cli coverage model/model.em --tests tests --strict
+em_cli coverage model/model.em --tests tests --include-ready --strict
 ```
 
 The browser tests use the Chrome of your computer. Set `BROWSER` to `firefox` or `webkit` for the others, after `npx playwright-core install firefox webkit`.
+`npm run faults` makes 200 visits to simulated boards that lose commands and bytes, get stuck or are unplugged, and checks each visit. Run it after a change of the session. It takes about a minute.
+
 `npm run measure` prints the frame rate and the losses at the highest load. `npm run measure -- soak 30` runs until memory is full. Both use the simulated board.

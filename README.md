@@ -3,7 +3,7 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**The demo works. The page cannot connect to a board yet.** Nothing is published. The page will live at `live.daqifi.com`.
+**The demo works. The page can also connect a board, but that has only run with a simulated one.** Nothing is published. The page will live at `live.daqifi.com`.
 
 ## Try the demo
 
@@ -17,6 +17,15 @@ npm start
 Open `http://localhost:4173/` and select **Start the demo**. The simulated board has 16 analog inputs and 16 digital lines.
 A recording stops when it has filled 256 MB. To see that in a few seconds, open `http://localhost:4173/?memoryMB=0.1`.
 
+## Connect a board
+
+Use Chrome or Edge on a computer. Plug a Nyquist 1 into USB, open the same address and select **Connect a board**.
+The page looks at the board first. If the board records to its SD card or streams over WiFi, the page asks before it stops that. **Disconnect** puts the inputs and the other settings of the board back. SD logging stays off, the stream target stays on USB, and the board keeps the last rate.
+
+The page has recorded from [one real board](docs/evidence.md#the-page-with-a-real-board-in-a-browser), in a browser that is built on Chromium. [Try a real board](docs/try-a-board.md) has the steps.
+
+## Build the page
+
 `npm start` also writes `dist/index.html`. That one file is the whole page, and it opens without a server.
 
 ## Read the plan
@@ -24,6 +33,7 @@ A recording stops when it has filled 256 MB. To see that in a few seconds, open 
 - [Intent](docs/intent.md): who needs this, what is in scope and how we will check the result.
 - [Event model](model/model.em): the behavior from start to end, in small slices.
 - [Slice specifications](model/slices/): the rules and failure cases of each slice.
+- [Hosting](docs/hosting.md): a proposal for `live.daqifi.com`, and what to do before a release. [For administrators](docs/administrators.md) explains the browser setting.
 - [Evidence](docs/evidence.md): what the demo and a proof of concept showed, and what nobody has tested.
 
 ![A visitor tries the demo. An experimenter connects a board, chooses analog inputs and digital lines, records, saves the recording and releases the board. A recording survives a lost connection. A full recording stops by itself.](model/model.svg)

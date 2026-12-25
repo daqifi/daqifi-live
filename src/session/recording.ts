@@ -1,7 +1,7 @@
 import { MISSING, SampleStore } from '../data/store.ts';
 import type { Sample } from '../protocol/frames.ts';
 import { SampleClock } from './clock.ts';
-import { INPUT_COUNT } from './inputs.ts';
+import { INPUT_COUNT, stampsExactly } from './inputs.ts';
 
 export interface AnalogInput {
   name: string;
@@ -50,9 +50,16 @@ export class Recording {
    * Null when the board gave no count: it did not answer, or its firmware is too old.
    */
   discardedAtStop: number | null = 0;
+  /**
+   * Samples that the board sent before the first one here, or after the last one. They leave no gap either.
+   * Null when the counts of the board are not there, or cannot be right.
+   */
+  lostAtEnds: number | null = 0;
   /** Null while it runs. The text is for people. */
   endReason: string | null = null;
   saved: 'no' | 'download started' | 'yes' = 'no';
+  /** It runs, but no samples arrive. */
+  silent = false;
 
   private readonly clock: SampleClock;
   private readonly values = new Int32Array(INPUT_COUNT);
@@ -62,7 +69,7 @@ export class Recording {
     this.setup = setup;
     this.lines = setup.digital.reduce((mask, { channel }) => mask | (1 << channel), 0);
     this.store = new SampleStore(setup.analog.length, this.lines, setup.limitBytes);
-    this.clock = new SampleClock(setup.timestampHz, setup.requestedHz);
+    this.clock = new SampleClock(setup.timestampHz, setup.requestedHz, stampsExactly(setup.firmware));
   }
 
   get samples(): number {
@@ -95,15 +102,23 @@ export class Recording {
     return this.missing === 0 && this.damaged === 0 && this.incomplete === 0 && !this.boardDropped;
   }
   get nothingLost(): boolean {
-    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0;
+    return this.unbroken && this.boardDropped !== null && this.discardedAtStop === 0 && this.lostAtEnds === 0 && !this.silent;
   }
   /** Real signals that only this page has. */
   get irreplaceable(): boolean {
     return !this.setup.simulated && this.samples > 0 && this.saved !== 'yes';
   }
 
+  /** The sample at a time, or null in a gap. The newest one counts for every time after it. */
+  at(seconds: number): ReturnType<SampleStore['at']> {
+    const sample = this.store.at(seconds);
+    const inGap = sample !== null && seconds > 0 && seconds < this.store.latest
+      && Math.abs(sample.seconds - seconds) * (this.measuredHz ?? this.setup.requestedHz) > 1.5;
+    return inGap ? null : sample;
+  }
+
   /** Stores a sample. False = the bytes cannot be a sample of this recording. */
-  add(sample: Sample): boolean {
+  add(sample: Sample, now = Date.now()): boolean {
     const channels = this.setup.analog.length;
     const { values, count, mask, hasDigital } = sample;
     const short = count !== channels;
@@ -114,7 +129,7 @@ export class Recording {
       this.late++;
       return true;
     }
-    if (!this.clock.accepts(sample.ticks)) return false;
+    if (!this.clock.accepts(sample.ticks, now)) return false;
     if (this.store.room === 0) {
       this.endReason = MEMORY_FULL;
       this.late++;
@@ -123,8 +138,16 @@ export class Recording {
     let next = 0;
     for (let j = 0; j < channels; j++) this.values[j] = !short || mask & (1 << j) ? values[next++] : MISSING;
     if (short || (this.lines !== 0 && !hasDigital)) this.incomplete++;
-    this.store.append(this.clock.next(sample.ticks), this.values, hasDigital ? sample.digital : null);
+    const missing = this.missing;
+    const seconds = this.clock.next(sample.ticks, now);
+    this.store.append(seconds, this.values, hasDigital ? sample.digital : null, this.missing > missing);
     return true;
+  }
+
+  /** Compares with the board, which knows how many samples there must be from its first tick to its last one. */
+  compare(due: number | null): void {
+    const rest = due === null ? -1 : due - this.samples - this.late - this.missing;
+    this.lostAtEnds = rest < 0 ? null : rest;
   }
 
   /** Damage after the end is no part of the recording. */
@@ -133,6 +156,7 @@ export class Recording {
   }
 
   end(reason: string): void {
+    this.silent = false;
     this.endReason ??= reason;
   }
 }

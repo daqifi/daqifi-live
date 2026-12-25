@@ -5,7 +5,7 @@ import { csvParts, suggestedName } from '../src/data/csv.ts';
 import { startDemo } from '../src/session/demo.ts';
 import { MEMORY_FULL, type Recording, STOPPED } from '../src/session/recording.ts';
 import { Session, type SessionOptions, UnsavedRecordingError } from '../src/session/session.ts';
-import type { BoardState } from '../src/sim/board.ts';
+import { type BoardState, maxRateHz } from '../src/sim/board.ts';
 import { lossText } from '../src/ui/text.ts';
 import { TestLink } from './link.ts';
 
@@ -29,7 +29,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await startDemo(session);
     assert.equal(session.phase, 'recording');
     await sleep(300);
-    await session.close();
+    await session.release();
     const { setup, samples, nothingLost } = session.recording!;
     assert.deepEqual([...setup.analog, ...setup.digital].map(({ name }) => name), ['AI0', 'AI1', 'AI2', 'AI3', 'DIO0']);
     assert.equal(setup.requestedHz, 1000);
@@ -79,7 +79,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.deepEqual(session.available.digital, Array(16).fill('needs firmware 3.10.0'));
     await session.choose({ analog: 1, digital: 1 });
     assert.deepEqual(session.choice, { analog: 1, digital: 0 });
-    assert.ok(!link.sent.some((command) => command.startsWith('DIO')));
+    assert.ok(!link.sent.some((command) => /^DIO:PORt:(ENAble \d|DIRection)/.test(command)));
   });
 
   // --- choose inputs ---
@@ -97,6 +97,33 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.deepEqual(session.choice, { analog: all, digital: all });
     assert.deepEqual([board.mask, board.digitalPort], [all, true]);
     assert.deepEqual(session.limits, { monitored: 3518, paused: 4921 });
+  });
+
+  it('INV-015: 5,860 Hz is never offered, because the time stamps fit two gaps there', async () => {
+    const { session } = await connect();
+    assert.equal(maxRateHz(0x0aff, false), 5860);
+    await session.choose({ analog: 0x0aff, digital: 0 });
+    assert.equal(session.limits!.paused, 5859);
+    session.requestedHz = 5859;
+    await session.start();
+    await session.stop();
+    assert.equal(session.recording!.missing, 0);
+    await session.release();
+  });
+
+  it('INV-015, INV-017: a highest rate below zero is no rate, and the chosen one stays for the next inputs', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    session.requestedHz = 100;
+    link.garble = (reply) => reply.replace(/"current_max_rate_hz":\d+/, '"current_max_rate_hz":-1');
+    await session.choose({ analog: 2, digital: 0 });
+    assert.deepEqual([session.limits, session.limitUnknown, session.requestedHz], [null, true, 100]);
+    link.garble = null;
+    await session.choose({ analog: 1, digital: 0 });
+    await session.start();
+    assert.equal(session.recording!.setup.requestedHz, 100);
+    await session.stop();
+    await session.release();
   });
 
   it('INV-015: the highest rate is the one that the board gives for exactly these inputs', async () => {
@@ -125,9 +152,9 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.stop();
     await session.choose({ analog: 1, digital: 0 });
     assert.equal(board.digitalPort, false);
-    await session.close();
+    await session.release();
     const digital = new Set(link.sent.filter((command) => command.startsWith('DIO')).map((command) => command.replace(/ \d+$/, '')));
-    assert.deepEqual([...digital].sort(), ['DIO:PORt:DIRection?', 'DIO:PORt:ENAble']);
+    assert.deepEqual([...digital].sort(), ['DIO:PORt:DIRection?', 'DIO:PORt:ENAble', 'DIO:PORt:ENAble?']);
   });
 
   it('INV-016: the inputs do not change while a recording runs', async () => {
@@ -136,10 +163,160 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await assert.rejects(session.choose({ analog: 3, digital: 0 }), /Stop the recording/);
     assert.deepEqual([session.choice.analog, board.mask], [1, 1]);
-    await session.close();
+    await session.release();
+  });
+
+  it('INV-014: after a change that the board refused or never got, no sample can have the name of another input', async () => {
+    for (const fault of ['refused', 'lost', 'port lost'] as const) {
+      const { session, link, board } = await connect();
+      await session.choose({ analog: 0b1, digital: 0 });
+      const receive = board.receive.bind(board);
+      link.lose = fault === 'lost' ? /DC \d/ : fault === 'port lost' ? /ENAble 1/ : null;
+      if (fault === 'refused') {
+        board.receive = (data) => receive(new TextEncoder().encode(new TextDecoder().decode(data).replace(/DC \d+/, 'DC -1')));
+      }
+      await assert.rejects(session.choose({ analog: 0b10, digital: fault === 'port lost' ? 1 : 0 }), /board/);
+      assert.equal(session.limits, null);
+      await assert.rejects(session.start(), /did not confirm the inputs/);
+      assert.deepEqual([session.recording, board.streaming], [null, false], fault);
+      link.lose = null;
+      board.receive = receive;
+      await session.choose({ analog: 0b10, digital: 0 });
+      await session.start();
+      assert.deepEqual([board.mask, session.recording!.setup.analog[0].name], [0b10, 'AI1']);
+      await session.release();
+    }
+  });
+
+  it('after a stop that the board did not confirm, the person can choose inputs and record again', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 0b1, digital: 0 });
+    await session.start();
+    link.lose = /StopStreamData/;
+    await session.stop();
+    assert.deepEqual([session.mayStillStream, board.streaming], [true, true]);
+    await assert.rejects(session.choose({ analog: 0b10, digital: 0 }), /can still be streaming/);
+    link.lose = null;
+    await session.choose({ analog: 0b10, digital: 0 });
+    assert.deepEqual([session.mayStillStream, board.streaming, board.mask], [false, false, 0b10]);
+    await session.start({ replaceUnsaved: true });
+    assert.equal(session.recording!.setup.analog[0].name, 'AI1');
+    await session.release();
+  });
+
+  it('INV-017: without a limit from the board there is no start, and the next choice asks again', async () => {
+    const { session, link } = await connect();
+    link.lose = /CAPabilities/;
+    await session.choose({ analog: 0b1, digital: 0 });
+    assert.deepEqual([session.limits, session.limitUnknown], [null, true]);
+    await assert.rejects(session.start(), /did not confirm/);
+    link.lose = null;
+    await session.choose({ analog: 0b1, digital: 0 });
+    assert.deepEqual([session.limits!.paused > 0, session.limitUnknown], [true, false]);
+    await session.release();
+  });
+
+  it('INV-036: monitoring that the board did not confirm after the stop is reported', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 0xffff, digital: 0 });
+    session.requestedHz = session.limits!.paused;
+    await session.start();
+    link.lose = /OBDiag 1/;
+    await session.stop();
+    assert.equal(session.monitoringUnconfirmed, true);
+    link.lose = null;
+    await session.release();
+  });
+
+  it('INV-048, INV-050: a full memory keeps its samples when the stop is lost', async () => {
+    const { session, link, board } = await connect({}, { limitBytes: 1 });
+    await session.choose({ analog: 0b1, digital: 0 });
+    session.requestedHz = session.limits!.paused;
+    link.lose = /StopStreamData/;
+    await session.start();
+    for (const limit = performance.now() + 9000; session.phase !== 'idle' && performance.now() < limit;) await sleep(50);
+    assert.deepEqual([session.phase, session.recording!.samples, session.recording!.memoryFull], ['idle', 4096, true]);
+    assert.deepEqual([session.mayStillStream, board.streaming], [true, true]);
+    link.lose = null;
+    await session.release();
+    assert.equal(board.streaming, false);
+  });
+
+  it('INV-014: a choice made while the board refuses the one before still counts', async () => {
+    const { session, link, board } = await connect();
+    link.latencyMs = 50;
+    link.lose = { test: (command) => command === 'ENAble:VOLTage:DC 2' };
+    const first = session.choose({ analog: 0b10, digital: 0 });
+    await sleep(20);
+    await Promise.all([first, session.choose({ analog: 0b100, digital: 0 })]);
+    assert.deepEqual([board.mask, session.limits !== null], [0b100, true]);
+    await session.release();
+  });
+
+  it('INV-059, INV-064: a digital line that the board lost after the connection is not recorded as low', async () => {
+    for (const [field, reason] of [['owned', 'in use on the board'], ['outputs', 'set as an output'], ['silent', 'no answer from the board']] as const) {
+      for (const analog of [1, 0]) {
+        const state: BoardState = {};
+        const { session, link, board } = await connect(state);
+        await session.choose({ analog, digital: 1 << 14 });
+        await session.start();
+        await session.stop();
+        const { recording } = session;
+        state[field] = 1 << 14;
+        await assert.rejects(session.start({ replaceUnsaved: true }), new RegExp(`DIO14 cannot be recorded now \\(${reason}\\)`));
+        assert.equal(session.recording, recording, 'the recording from before stays');
+        assert.equal(link.sent.filter((command) => command.includes('StartStreamData')).length, 1);
+        assert.deepEqual([session.available.digital[14], session.available.digital[13]], [reason, null]);
+        assert.deepEqual([session.choice, session.phase, board.streaming], [{ analog, digital: 0 }, 'idle', false]);
+        if (analog === 0) assert.equal(session.limits, null);
+        else {
+          await session.start({ replaceUnsaved: true });
+          assert.equal(session.recording!.setup.digital.length, 0);
+        }
+        await session.release();
+      }
+    }
+  });
+
+  it('INV-059: one lost answer does not take a digital line away', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 1 << 14 });
+    let lost = 0;
+    link.lose = { test: (command) => command.includes('DIRection? 14') && lost++ === 0 };
+    await session.start();
+    assert.deepEqual([lost, session.recording!.setup.digital.length], [2, 1]);
+    await session.release();
   });
 
   // --- rate and start ---
+  it('INV-018, INV-053: a rate limit counts only after the board confirmed each change of its monitoring', async () => {
+    for (const lost of [/OBDiag 1$/, /OBDiag 0$/]) {
+      const { session, link, board } = await connect();
+      link.lose = lost;
+      await assert.rejects(session.choose({ analog: 0b1111, digital: 0 }), /voltage and temperature checks/);
+      assert.deepEqual([session.limits, session.limitUnknown, session.monitoringUnconfirmed], [null, true, lost.source.includes('1')]);
+      await assert.rejects(session.start(), /did not confirm the inputs/);
+      link.lose = null;
+      await session.choose({ analog: 0b1111, digital: 0 });
+      assert.deepEqual([session.limits, session.monitoringUnconfirmed, board.monitoring], [{ monitored: 5713, paused: 8979 }, false, true]);
+      await session.release();
+      assert.equal(board.monitoring, true);
+    }
+  });
+
+  it('INV-018, INV-053: the same if one command is lost and the next ones arrive', async () => {
+    const { session, link, board } = await connect();
+    let lost = 0;
+    link.lose = { test: (command) => command === 'CONFigure:ADC:OBDiag 1' && lost++ === 0 };
+    await assert.rejects(session.choose({ analog: 0b1111, digital: 0 }), /voltage and temperature checks/);
+    await session.choose({ analog: 0b1111, digital: 0 });
+    session.requestedHz = 100;
+    await session.start();
+    await session.stop();
+    assert.deepEqual([session.limits, board.monitoring], [{ monitored: 5713, paused: 8979 }, true]);
+    await session.release();
+  });
+
   it('INV-053: monitoring pauses only for a rate that needs it, INV-036: and is on again after the stop', async () => {
     const { session, board } = await connect();
     await session.choose({ analog: 0b1111, digital: 0 });
@@ -160,7 +337,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.choose({ analog: 0b1111, digital: 0 });
     assert.deepEqual(session.limits, { monitored: 8979, paused: 8979 });
     await session.start();
-    await session.close();
+    await session.release();
     assert.equal(board.monitoring, false);
   });
 
@@ -179,7 +356,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     assert.equal(session.phase, 'recording');
     assert.notEqual(session.recording, before);
-    await session.close();
+    await session.release();
   });
 
   it('INV-019: no sample within two seconds means that it did not start', async () => {
@@ -217,7 +394,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.stop();
     session.recording!.saved = 'yes';
     await session.start();
-    await session.close();
+    await session.release();
   });
 
   it('INV-021: simulated signals are replaced without a question', async () => {
@@ -226,7 +403,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     await session.start();
-    await session.close();
+    await session.release();
   });
 
   it('INV-022: a recording keeps its own settings when the next one is prepared', async () => {
@@ -318,6 +495,36 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.equal(session.recording!.endReason, STOPPED);
   });
 
+  it('INV-032, INV-035: samples that are lost at the start or at the end leave no gap, and the page still finds them', async () => {
+    for (const where of ['start', 'end', 'start, and no total', 'start, and a wrong total'] as const) {
+      const { session, board, link } = await connect();
+      if (where.includes('total')) link.garble = (reply) => reply.replace(/(TotalSamplesStreamed=)\d+/, where.includes('no') ? '$1' : '$11');
+      await session.choose(where !== 'end' ? { analog: 0b1, digital: 0 } : { analog: 0, digital: 0b1 });
+      session.requestedHz = 100; // each read then has whole samples, and the loss leaves no part of one
+      const read = board.read.bind(board);
+      let away = false;
+      board.read = (max) => {
+        const bytes = read(max);
+        return away || (where !== 'end' && board.streaming && board.takenSamples <= 5) ? new Uint8Array(0) : bytes;
+      };
+      await session.start();
+      await sleep(100);
+      if (where === 'end') {
+        away = true;
+        await sleep(100);
+        board.receive(new TextEncoder().encode('SYSTem:StopStreamData\r\n'));
+        await sleep(20);
+        away = false;
+      }
+      await session.stop();
+      const { missing, damaged, boardDropped, discardedAtStop, samples, lostAtEnds, nothingLost } = session.recording!;
+      assert.deepEqual([missing, damaged, boardDropped, discardedAtStop], [0, 0, 0, 0], where);
+      assert.ok(board.takenSamples - samples >= 3, where);
+      assert.deepEqual([lostAtEnds, nothingLost], [where.includes('total') ? null : board.takenSamples - samples, false], where);
+      if (where.includes('total')) assert.equal(lossText(session.recording!), '0 missing · the end is not checked');
+    }
+  });
+
   it('INV-035: the count of the board is kept beside the count of the page', async () => {
     const { session, board } = await connect();
     await session.choose({ analog: all, digital: 0 });
@@ -338,23 +545,23 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
 
   it('INV-032, INV-035: samples that the board had taken and discarded at the stop are reported', async () => {
     for (const digital of [0, 0b1]) {
-      const { session, board } = await connect();
+      const { session, link, board } = await connect();
       await session.choose({ analog: all, digital });
       session.requestedHz = 4921;
       await session.start();
       await sleep(100);
-      Object.defineProperty(board, 'available', { configurable: true, value: 0 }); // nobody reads, up to the stop
-      await sleep(365);
-      const stopped = session.stop();
-      await sleep(20);
-      Reflect.deleteProperty(board, 'available');
-      await stopped;
+      link.before(/StopStreamData/, async () => {
+        Object.defineProperty(board, 'available', { configurable: true, value: 0 }); // nobody reads, up to the stop
+        await sleep(365);
+        setTimeout(() => Reflect.deleteProperty(board, 'available'), 20);
+      });
+      await session.stop();
       const { samples, missing, nothingLost } = session.recording!;
       const discardedAtStop = session.recording!.discardedAtStop!;
       assert.ok(discardedAtStop > 50, `${discardedAtStop}`);
       assert.deepEqual([missing, nothingLost], [0, false]);
       assert.equal(samples + discardedAtStop, board.takenSamples, 'each sample counts once, also with digital lines');
-      await session.close();
+      await session.release();
     }
   });
 
@@ -370,8 +577,84 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       const recording = session.recording!;
       recording.saved = 'yes';
       assert.deepEqual([session.mayStillStream, recording.nothingLost, lossText(recording)], [false, false, text]);
-      await session.close();
+      await session.release();
     }
+  });
+
+  it('INV-034: a board that takes nothing more at the stop does not lock the recording', async () => {
+    for (const [stuck, mayStillStream] of [[/STATS/, false], [/StopStreamData/, true], [true, true]] as const) {
+      const { session, link, board } = await connect();
+      await session.choose({ analog: 1, digital: 0 });
+      await session.start();
+      while (session.recording!.samples < 5) await sleep(10);
+      link.stuck = stuck;
+      await session.stop();
+      const { samples, ended, boardDropped, nothingLost } = session.recording!;
+      assert.ok(samples >= 5);
+      assert.deepEqual([ended, boardDropped, nothingLost, session.phase, session.mayStillStream], [true, null, false, 'idle', mayStillStream]);
+      assert.equal(board.streaming, mayStillStream);
+      const { notRestored } = await session.release();
+      assert.equal(notRestored.includes('the stream, which can still run'), mayStillStream);
+    }
+  });
+
+  it('INV-019, INV-034: samples count, whatever the transport says about the start and the stop', async () => {
+    const { session, link, board } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    link.slowReport = { commands: /StartStreamData|StopStreamData/, ms: 2100 };
+    const from = performance.now();
+    await session.start();
+    assert.ok(performance.now() - from < 1000);
+    assert.equal(session.phase, 'recording');
+    await sleep(300);
+    await session.stop();
+    const { samples, ended, nothingLost } = session.recording!;
+    assert.deepEqual([samples, ended, nothingLost, session.mayStillStream], [board.takenSamples, true, true, false]);
+    await session.release();
+  });
+
+  it('INV-019: at 1 Hz the first sample can take more than two seconds, and the start waits for it', async () => {
+    for (const analog of [0b1, 0b10000]) { // AI0 shares an ADC, and AI4 has its own
+      const { session } = await connect();
+      await session.choose({ analog, digital: 0 });
+      session.requestedHz = 1;
+      await session.start();
+      assert.equal(session.phase, 'recording');
+      await session.release();
+    }
+  });
+
+  it('INV-062: a digital port that another program left on is turned off for a recording without lines', async () => {
+    const { session, board } = await connect({ firmware: '3.9.1', digitalPort: true });
+    await session.choose({ analog: 1, digital: 0 });
+    assert.equal(board.digitalPort, false);
+    await session.release();
+    assert.equal(board.digitalPort, true);
+  });
+
+  it('INV-023: firmware 3.7, whose time stamps are not exact, loses no samples to that', async () => {
+    for (const [analog, hz] of [[0xf, 1000], [0b10000, 15_000]]) { // AI4 alone is the fastest input
+      const { session, board } = await connect({ firmware: '3.7.3', stampJitterTicks: 420 });
+      await session.choose({ analog, digital: 0 });
+      session.requestedHz = hz;
+      await session.start();
+      await sleep(1000);
+      await session.stop();
+      const { samples, missing, damaged, measuredHz } = session.recording!;
+      assert.deepEqual([samples, missing, damaged], [board.takenSamples, 0, 0], `${hz} Hz`);
+      assert.ok(Math.abs(measuredHz! / hz - 1) < 0.001, String(measuredHz));
+      await session.release();
+    }
+  });
+
+  it('INV-019: a start that the board does not take leaves no recording, and says that a stream can run', async () => {
+    const { session, link } = await connect();
+    await session.choose({ analog: 1, digital: 0 });
+    link.before(/StartStreamData/, () => { link.stuck = true; });
+    await assert.rejects(session.start(), /did not confirm the stop/);
+    assert.deepEqual([session.recording, session.phase, session.mayStillStream], [null, 'idle', true]);
+    await session.stop();
+    await session.release();
   });
 
   it('INV-032: a count that arrives damaged, or not at all, is unknown and not zero', async () => {
@@ -389,7 +672,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
       link.garble = (reply) => reply.replace(find, put);
       await stopped;
       assert.deepEqual([session.mayStillStream, lossText(session.recording!)], [false, text], put);
-      await session.close();
+      await session.release();
     }
   });
 
@@ -407,7 +690,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     assert.deepEqual([board.streaming, session.mayStillStream], [false, false]);
-    await session.close();
+    await session.release();
   });
 
   it('INV-019: a start without samples whose stop is lost gives that reason, also when monitoring was paused', async () => {
@@ -423,7 +706,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     await session.start();
     await session.stop();
     assert.deepEqual([session.mayStillStream, board.monitoring], [false, true]);
-    await session.close();
+    await session.release();
   });
 
   it('a board that does not answer the stop: the recording is kept, and the page says so', async () => {
@@ -442,7 +725,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     link.lose = null;
     await session.start();
     assert.equal(session.mayStillStream, false);
-    await session.close();
+    await session.release();
   });
 
   // --- memory limit ---
@@ -538,7 +821,7 @@ test('INV-034: a page that hangs for a moment at the stop still takes the last s
       await stopped;
       const { samples, nothingLost } = session.recording!;
       assert.deepEqual([samples, nothingLost, session.mayStillStream], [board.takenSamples, true, false], `${hz} Hz, ${wait} ms, ${hang} ms`);
-      await session.close();
+      await session.release();
     }
   }
 });

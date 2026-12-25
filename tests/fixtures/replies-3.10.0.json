@@ -1,0 +1,41 @@
+{
+  "about": "What a Nyquist 1 with firmware 3.10.0 sent over USB on 2026-12-23, with its echo on. It was idle and had no input enabled. The serial number is replaced by zeros.",
+  "replies": [
+    {
+      "send": "*IDN?",
+      "reply": "*IDN?\r\nDAQiFi,Nq1,0000000000000000,01-02\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:STORage:SD:ENAble?",
+      "reply": "SYSTem:STORage:SD:ENAble?\r\n0\r\nDAQIFI> "
+    },
+    {
+      "send": "CONFigure:ADC:OBDiag?",
+      "reply": "CONFigure:ADC:OBDiag?\r\n1\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:STReam:FORmat?",
+      "reply": "SYSTem:STReam:FORmat?\r\n0\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:STReam:INTerface?",
+      "reply": "SYSTem:STReam:INTerface?\r\n0\r\nDAQIFI> "
+    },
+    {
+      "send": "ENAble:VOLTage:DC?",
+      "reply": "ENAble:VOLTage:DC?\r\n0\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:POWer:STATe?",
+      "reply": "SYSTem:POWer:STATe?\r\n1\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:ECHO?",
+      "reply": "SYSTem:ECHO?\r\n1\r\nDAQIFI> "
+    },
+    {
+      "send": "SYSTem:ERRor?",
+      "reply": "SYSTem:ERRor?\r\n0,\"No error\"\r\nDAQIFI> "
+    }
+  ]
+}

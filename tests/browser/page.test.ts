@@ -1,19 +1,44 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, test, type TestContext } from 'node:test';
+import { build } from 'esbuild';
 import * as playwright from 'playwright-core';
+import type { SimulatedBoard } from '../../src/sim/board.ts';
 
 // Runs the built page in a real browser: Chrome, or the one that BROWSER names (firefox or webkit).
 const url = new URL('../../dist/index.html', import.meta.url).href;
 const engine = (process.env.BROWSER ?? 'chrome') as 'chrome' | 'firefox' | 'webkit';
 let browser: playwright.Browser;
+let fakeSerial = '';
 
 before(async () => {
+  const { outputFiles } = await build({ entryPoints: ['tests/browser/fake-serial.ts'], bundle: true, write: false, format: 'iife' });
+  fakeSerial = outputFiles[0].text;
   browser = engine === 'chrome' ? await playwright.chromium.launch({ channel: 'chrome' }) : await playwright[engine].launch();
 });
 after(() => browser.close());
 
 type Page = playwright.Page;
+
+/** Safari on a Mac steps over buttons with Tab, unless a setting says otherwise. Option-Tab reaches them there. */
+async function keyToNextControl(): Promise<'Tab' | 'Alt+Tab'> {
+  const page = await browser.newPage();
+  try {
+    for (const key of ['Tab', 'Alt+Tab'] as const) {
+      await page.setContent('<input id="first"><button id="second">A button</button>');
+      await page.locator('#first').focus();
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement?.id) === 'second') return key;
+    }
+  } finally {
+    await page.close();
+  }
+  return assert.fail('No key reaches a button in this browser.');
+}
 /** The page area of a browser window on a screen of 1366 x 768. */
 const LAPTOP = { width: 1366, height: 657 };
 
@@ -38,6 +63,23 @@ async function openDemo(t: TestContext, options?: Parameters<typeof open>[1]): P
   return page;
 }
 
+/** The page in a browser with Web Serial and a board that is plugged in. */
+const openWithBoard = (t: TestContext, setup: object = {}, options: Parameters<typeof open>[1] = {}): Promise<Page> =>
+  open(t, { ...options, init: `window.serialSetup = ${JSON.stringify(setup)}; ${fakeSerial}` });
+async function connect(page: Page): Promise<void> {
+  await page.click('#connect');
+  await page.waitForSelector('#run:visible');
+  await highestRate(page, /Hz/);
+}
+type Port = { board: SimulatedBoard; isOpen: boolean; stuck: boolean; unplug(): void };
+const onBoard = <T>(page: Page, read: (port: Port) => T): Promise<T> =>
+  page.evaluate(`(${read.toString()})(window.port)`) as Promise<T>;
+const dialog = async (page: Page): Promise<{ title: string; answers: string[] }> => {
+  await page.waitForSelector('#dialog[open]');
+  return { title: await page.locator('#dialog-title').innerText(), answers: await page.locator('#dialog-answers button').allInnerTexts() };
+};
+const answer = (page: Page, name: string): Promise<void> => page.click(`#dialog-answers button:text-is("${name}")`);
+
 const facts = async (page: Page): Promise<Record<string, string>> => Object.fromEntries(
   await page.locator('#facts div').evaluateAll((items) => items.map((item) => [...item.children].map((part) => part.textContent!))));
 const samples = async (page: Page): Promise<number> => Number((await facts(page)).Samples?.replaceAll(',', '') ?? 0);
@@ -55,8 +97,8 @@ async function stop(page: Page): Promise<void> {
 const checked = (page: Page, bank: string): Promise<number> => page.locator(`#${bank} input:checked`).count();
 const note = (page: Page): Promise<string> => page.locator('#note').innerText();
 /** Waits until the board has given the highest rate for the chosen inputs. */
-const highestRate = (page: Page, text: string): Promise<unknown> =>
-  page.waitForFunction((want) => document.querySelector('#rate option:last-child')?.textContent === want, text);
+const highestRate = (page: Page, text: string | RegExp): Promise<unknown> =>
+  page.locator('#rate option').last().filter({ hasText: text }).waitFor({ state: 'attached' });
 
 // In Firefox a page that opens can take the keyboard focus from another one.
 const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
@@ -192,6 +234,30 @@ test('the page', { concurrency }, async (t) => {
     assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts, DIO0 (High|Low)\.$/);
   });
 
+  void t.test('INV-030, INV-032: a gap has no values, and a silent board shows no old ones as new', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    const noValue = (): Promise<unknown> => page.waitForFunction(() => document.querySelector('#gutter output')!.textContent === '–');
+    await onBoard(page, ({ board }) => { // for 4 seconds, nothing of the board arrives
+      const read = board.read.bind(board);
+      board.read = (most) => { read(most); return new Uint8Array(); };
+      setTimeout(() => (board.read = read), 4000);
+    });
+    await page.waitForFunction(() => document.querySelector('#note')!.textContent!.startsWith('No samples since 0:0'));
+    await noValue();
+    await page.waitForFunction(() => !document.querySelector('#note')!.textContent!.includes('No samples'));
+    await page.waitForTimeout(500);
+    await stop(page);
+    assert.match((await facts(page)).Lost, /^\d+ missing/);
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 40);
+    await noValue();
+    await page.mouse.move(box.x + box.width - 30, box.y + 40);
+    await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
+  });
+
   void t.test('a drag to the past holds the view while the recording runs on', async (t) => {
     const page = await openDemo(t);
     await page.click('#span label:first-of-type');
@@ -212,6 +278,18 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForSelector('#live', { state: 'hidden' });
     await page.waitForTimeout(300);
     assert.notEqual(await axis(), held);
+    // A longer window than the recording up to there shows the recording from its start, and no empty strips before it.
+    await stop(page);
+    await page.locator('#plot').focus();
+    for (let i = 0; i < 40; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await page.click('#span label:nth-of-type(2)');
+    await page.locator('#plot').focus();
+    await page.keyboard.press('ArrowRight'); // the reading line is on the axis too
+    await page.waitForTimeout(100);
+    const wide = await axis();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.waitForTimeout(100);
+    assert.equal(await axis(), wide, 'the window was at the start already');
   });
 
   void t.test('INV-026: a page that cannot draw, and one that is blocked for some seconds, lose nothing', async (t) => {
@@ -237,6 +315,34 @@ test('the page', { concurrency }, async (t) => {
     const { Lost, Saved } = await facts(page);
     assert.deepEqual([Lost, Saved], ['None', 'No']);
     assert.equal(await page.locator('#run').innerText(), 'Start');
+  });
+
+  void t.test('INV-050: a stop by the person while a full memory stops the recording is the same stop', async (t) => {
+    const page = await openWithBoard(t, {}, { query: '?memoryMB=0.1' });
+    await connect(page);
+    await page.locator('#rate').selectOption('5000');
+    // The person clicks as soon as the recording stops by itself.
+    await page.evaluate(() => new MutationObserver((_, observer) => {
+      if (document.querySelector('#ended')!.textContent === '') return;
+      observer.disconnect();
+      document.querySelector<HTMLElement>('#run')!.click();
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }));
+    await page.click('#run');
+    await page.waitForSelector('#save:enabled');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#dialog').isVisible(), false);
+    assert.equal((await facts(page)).Saved, 'No');
+  });
+
+  void t.test('a double click on Start starts, and does not stop', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.dblclick('#run', { delay: 60 });
+    await recorded(page, 200);
+    await page.dblclick('#run', { delay: 60 });
+    await page.waitForSelector('#save:enabled');
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#dialog').isVisible(), false);
   });
 
   void t.test('INV-051: a stop by the person needs no reason', async (t) => {
@@ -328,7 +434,434 @@ test('the page', { concurrency }, async (t) => {
     const page = await openDemo(t, { viewport: { width: 360, height: 740 } });
     await recorded(page, 300);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-    const [badge, save] = [(await page.locator('#simulated').boundingBox())!, (await page.locator('#save').boundingBox())!];
-    assert.ok(badge.x + badge.width <= save.x, 'the badge is on the save button');
+    await page.setViewportSize({ width: 320, height: 640 });
+    // Each text has its own place. The labels of the inputs are the closest to each other.
+    const onTop = await page.evaluate(() => {
+      const texts = [...document.querySelectorAll('#simulated, .bar-end button, .pin span, .bank-all button')].map((one) => [one.textContent, one.getBoundingClientRect()] as const);
+      return texts.flatMap(([name, a], i) => texts.slice(i + 1)
+        .filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([other]) => `${name} on ${other}`));
+    });
+    assert.deepEqual(onTop, []);
+  });
+
+  void t.test('the high-contrast colours of the system still show the trace and what is chosen', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 1500);
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.waitForFunction(() => { // three colours at least: the paper, the labels and the trace
+      const plot = document.querySelector<HTMLCanvasElement>('#plot')!;
+      const { data } = plot.getContext('2d')!.getImageData(plot.width / 2, 0, plot.width / 2, plot.height);
+      const counts = new Map<number, number>();
+      for (let i = 0; i < data.length; i += 4) {
+        const colour = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        counts.set(colour, (counts.get(colour) ?? 0) + 1);
+      }
+      return [...counts.values()].filter((count) => count > 300).length >= 3;
+    });
+    const fill = (selector: string): Promise<string> => page.locator(selector).first().evaluate((one) => getComputedStyle(one).backgroundColor);
+    assert.notEqual(await fill('.pin:has(:checked) i'), await fill('.pin:not(:has(:checked)) i'));
+    assert.notEqual(await fill('.segments :checked + span'), await fill('.segments :not(:checked) + span'));
+  });
+
+  // --- a board on USB ---
+  void t.test('INV-004, INV-005, INV-043: connect a board, record, save and disconnect', async (t) => {
+    const page = await openWithBoard(t, { mask: 0b101, digitalPort: true });
+    const before = await onBoard(page, (port) => port.board.settings);
+    await connect(page);
+    assert.equal(await page.locator('#board').innerText().then((text) => text.replace(/\s+/g, ' ')), 'Nyquist 1 On USB · Firmware 3.10.0 · 000001');
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], [2, 0]);
+    await page.selectOption('#rate', '1000');
+    await page.click('#run');
+    await recorded(page, 500);
+    await stop(page);
+    assert.equal((await facts(page)).Lost, 'None');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    assert.match(download.suggestedFilename(), /^daqifi-(?!simulated)/);
+    const text = await readFile((await download.path())!, 'utf8');
+    assert.match(text, /^time_s,AI0 \(V\),AI2 \(V\)\r\n/);
+    // The browser does not say if a download was completed, so the page asks.
+    await page.click('#leave');
+    assert.equal((await dialog(page)).title, 'Is the file complete?');
+    await answer(page, 'Disconnect and discard');
+    await page.waitForSelector('#welcome:visible');
+    assert.equal(await page.locator('#board').isVisible(), false);
+    assert.deepEqual(await onBoard(page, (port) => port.board.settings), before);
+    assert.equal(await onBoard(page, (port) => port.isOpen), false);
+  });
+
+  void t.test('INV-021, INV-042: an unsaved recording is lost only with permission', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 50);
+    // While it runs, too.
+    await page.click('#leave');
+    assert.deepEqual((await dialog(page)).answers, ['Go back', 'Disconnect and discard']);
+    assert.match(await page.locator('#dialog-text').innerText(), /go back and select Stop, and then Save CSV\.$/);
+    await page.keyboard.press('Escape');
+    const count = await samples(page);
+    await recorded(page, count + 50);
+    await stop(page);
+    const kept = await samples(page);
+    await page.click('#run');
+    assert.deepEqual((await dialog(page)).answers, ['Go back', 'Replace the recording']);
+    await answer(page, 'Go back');
+    assert.equal(await samples(page), kept);
+    const asked = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const question = await asked;
+    assert.equal(question.type(), 'beforeunload');
+    await question.dismiss();
+    await page.click('#run');
+    await answer(page, 'Replace the recording');
+    await page.waitForSelector('#run.running');
+    await page.waitForFunction((old) => {
+      const item = [...document.querySelectorAll('#facts div')].find((one) => one.firstElementChild!.textContent === 'Samples');
+      return Number(item!.lastElementChild!.textContent!.replaceAll(',', '')) < old;
+    }, kept);
+  });
+
+  void t.test('INV-009, INV-012: a recording to the SD card stops only with permission', async (t) => {
+    const page = await openWithBoard(t, { stream: 'sd', sdLogging: true });
+    await page.click('#connect');
+    assert.deepEqual(await dialog(page), {
+      title: 'This board is recording to its SD card', answers: ['Leave it alone', 'Stop the recording and connect'],
+    });
+    await answer(page, 'Leave it alone');
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual(await onBoard(page, (port) => [port.board.streaming, port.isOpen]), [true, false]);
+    await page.click('#connect');
+    await dialog(page);
+    await answer(page, 'Stop the recording and connect');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await onBoard(page, (port) => port.board.streaming), false);
+    // INV-054
+    await page.click('#leave');
+    await page.waitForSelector('#dialog[open]');
+    assert.match(await page.locator('#dialog-text').innerText(), /SD card was on before\. It is off now/);
+    await answer(page, 'Close');
+  });
+
+  void t.test('INV-045, INV-046, INV-047: the cable comes loose', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#analog .pin:nth-child(3)');
+    await page.click('#digital .pin:nth-child(2)');
+    await highestRate(page, /Hz/);
+    const chosen = [await checked(page, 'analog'), await checked(page, 'digital')];
+    assert.deepEqual(chosen, [2, 1]);
+    await page.click('#run');
+    await recorded(page, 50);
+    await onBoard(page, (port) => port.unplug());
+    await page.waitForSelector('#again:visible');
+    const kept = await samples(page);
+    assert.ok(kept >= 50);
+    assert.equal(await page.locator('#board-name').innerText(), 'No board connected');
+    assert.equal(await note(page), 'Plug the board in, then select Connect again.');
+    assert.equal(await page.locator('body').innerText().then((text) => text.split('unplugged').length - 1), 1);
+    assert.match((await facts(page)).Lost, /no count from the board/);
+    assert.equal(await page.locator('#save').isEnabled(), true);
+    await page.click('#again');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await samples(page), kept, 'the old recording stays until the next one');
+    await highestRate(page, /Hz/);
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], chosen, 'the inputs are the ones from before');
+    assert.equal(await page.locator('#board-name').innerText(), 'Nyquist 1');
+    await highestRate(page, /Hz/);
+    await page.click('#run');
+    await answer(page, 'Go back');
+    assert.equal(await samples(page), kept);
+    // Nothing of it is left after the person lets it go.
+    await page.click('#leave');
+    await answer(page, 'Disconnect and discard');
+    await connect(page);
+    assert.deepEqual([await page.locator('#ended').isVisible(), await page.locator('#facts div').count()], [false, 0]);
+    assert.deepEqual([await page.locator('#plot').isVisible(), await page.locator('#gutter').isVisible()], [false, false]);
+    assert.equal(await page.locator('#empty').innerText(), 'Choose the inputs and a rate, then press Start.');
+  });
+
+  void t.test('INV-034, INV-044: a board that hangs at the stop leaves a recording to save, and a port that is free', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 50);
+    await onBoard(page, (port) => { port.stuck = true; });
+    await stop(page);
+    assert.match(await note(page), /can still be streaming/);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    assert.ok(await download.path());
+    await page.click('#leave');
+    await answer(page, 'Disconnect and discard');
+    await page.waitForFunction(() => /earlier settings/.test(document.querySelector('#dialog-text')!.textContent!));
+    assert.equal(await onBoard(page, (port) => port.isOpen), false);
+  });
+
+  void t.test('INV-044, INV-054: a connection that fails half way says what is different on the board', async (t) => {
+    const page = await openWithBoard(t, { sdLogging: true });
+    await onBoard(page, (port) => {
+      const receive = port.board.receive.bind(port.board);
+      port.board.receive = (data) => { if (!new TextDecoder().decode(data).includes('FORmat 0')) receive(data); else port.board.receive(new TextEncoder().encode('BAD\r\n')); };
+    });
+    await page.click('#connect');
+    await dialog(page);
+    assert.match(await page.locator('#dialog-text').innerText(), /SD card was on before\. It is off now/);
+    assert.match(await page.locator('#toast').innerText(), /refused SYSTem:STReam:FORmat 0/);
+    await answer(page, 'Close');
+    await page.waitForSelector('#connect:enabled');
+  });
+
+  void t.test('INV-012: a stream that does not stop is not asked about for ever', async (t) => {
+    const page = await openWithBoard(t, { stream: 'wifi' });
+    await onBoard(page, ({ board }) => {
+      const receive = board.receive.bind(board);
+      board.receive = (bytes) => void (new TextDecoder().decode(bytes).includes('StopStreamData') || receive(bytes));
+    });
+    await page.click('#connect');
+    await answer(page, 'Stop the stream and connect');
+    await page.waitForSelector('#toast:visible', { timeout: 30_000 });
+    assert.match(await page.locator('#toast').innerText(), /did not stop its stream\. Unplug it/);
+    assert.equal(await page.locator('#dialog[open]').count(), 0);
+  });
+
+  void t.test('INV-009, INV-012: a stream over WiFi stops only with permission', async (t) => {
+    const page = await openWithBoard(t, { stream: 'wifi' });
+    await page.click('#connect');
+    assert.deepEqual(await dialog(page), { title: 'This board is streaming over WiFi', answers: ['Leave it alone', 'Stop the stream and connect'] });
+    await page.keyboard.press('Escape'); // the same as the first answer
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual(await onBoard(page, (port) => [port.board.streaming, port.isOpen]), [true, false]);
+    await page.click('#connect');
+    await dialog(page);
+    await answer(page, 'Stop the stream and connect');
+    await page.waitForSelector('#run:visible');
+    assert.equal(await onBoard(page, (port) => port.board.streaming), false);
+  });
+
+  void t.test('INV-017, INV-022, INV-059: a new choice lowers the rate, and leaves the recording on the screen as it is', async (t) => {
+    const page = await openWithBoard(t, { outputs: 1 << 3, owned: 1 << 7 });
+    await connect(page);
+    assert.equal(await page.locator('#demo').isVisible(), false);
+    assert.deepEqual(await page.locator('#digital input:disabled').count(), 2);
+    assert.equal(await page.locator('#digital input').nth(3).isDisabled(), true);
+    assert.deepEqual(await page.locator('#reasons li').allInnerTexts(), ['DIO3: set as an output', 'DIO7: in use on the board']);
+    const fastest = (await page.locator('#rate option').last().getAttribute('value'))!;
+    await page.selectOption('#rate', fastest);
+    await page.click('#run');
+    await recorded(page, 500);
+    await stop(page);
+    const [names, before] = [await page.locator('#gutter b').allInnerTexts(), await facts(page)];
+    await page.click('[aria-label="All analog inputs"]');
+    await highestRate(page, '4,921 Hz (maximum)');
+    assert.deepEqual([Number(fastest) > 4921, await page.locator('#rate').inputValue()], [true, '4921']);
+    assert.deepEqual([await page.locator('#gutter b').allInnerTexts(), await facts(page)], [names, before]);
+  });
+
+  void t.test('INV-046, INV-047: a board that is unplugged after a refused start can be connected again, and the recording stays', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await stop(page);
+    const before = await facts(page);
+    await onBoard(page, (port) => {
+      const receive = port.board.receive.bind(port.board);
+      let refused = false;
+      // The last question gets no answer. The board goes at the first command after that.
+      port.board.receive = (data) => {
+        const text = new TextDecoder().decode(data);
+        if (refused) port.unplug();
+        else if (/StreamData\?.*DC\?/.test(text)) refused = true;
+        else receive(data);
+      };
+    });
+    await page.click('#run');
+    await dialog(page);
+    await page.locator('#dialog-answers button').last().click();
+    await page.waitForSelector('#again:visible:enabled');
+    assert.equal(await page.locator('#run').isVisible(), false);
+    assert.match(await note(page), /unplugged.*Connect again/s);
+    assert.deepEqual(await facts(page), before);
+  });
+
+  void t.test('a person who uses only the keyboard connects, records, reads values, saves and disconnects', async (t) => {
+    const next = await keyToNextControl();
+    if (engine !== 'webkit') assert.equal(next, 'Tab');
+    const page = await openWithBoard(t);
+    /** Goes on with that key until the control with this name has the focus. */
+    const tabTo = async (name: string): Promise<void> => {
+      for (let i = 0; i < 60; i++) {
+        const now = await page.evaluate(() => {
+          const { activeElement: active } = document;
+          return active?.getAttribute('aria-label') ?? (active?.closest('label') ?? active)?.textContent ?? '';
+        });
+        if (now.startsWith(name)) return;
+        await page.keyboard.press(next);
+      }
+      assert.fail(`${next} does not reach ${name}`);
+    };
+    const focus = (): Promise<string> => page.evaluate(() => document.activeElement!.id);
+    await tabTo('Connect a board');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#run:visible');
+    await page.waitForFunction(() => document.activeElement?.id === 'run'); // and not the top of the page
+    await highestRate(page, /Hz/);
+    await tabTo('AI1');
+    await page.keyboard.press('Space');
+    await tabTo('DIO0');
+    await page.keyboard.press('Space');
+    await highestRate(page, /Hz/);
+    await page.keyboard.press(next === 'Tab' ? 'Shift+Tab' : 'Alt+Shift+Tab');
+    await page.locator('#run').focus();
+    await page.keyboard.press('Enter');
+    await recorded(page, 500);
+    assert.equal(await focus(), 'run');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#save:enabled');
+    assert.equal(await focus(), 'run');
+    await tabTo('Signals.');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /^[\d.]+ seconds\. AI0 [\d.]+ volts, AI1 [\d.]+ volts, DIO0 (High|Low)\.$/.test(document.querySelector('#reading')!.textContent!));
+    await tabTo('Save CSV');
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    await download;
+    await page.waitForSelector('#save:enabled');
+    await page.waitForFunction(() => document.activeElement?.id === 'save');
+    await tabTo('Disconnect');
+    await page.keyboard.press('Enter');
+    await dialog(page); // the browser does not say what became of the download
+    await page.keyboard.press(next);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#connect:enabled');
+    await page.waitForFunction(() => document.activeElement?.id === 'connect');
+  });
+
+  void t.test('a screen reader gets a name for each control, and is not flooded by the values', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 100);
+    for (const [role, name] of [
+      ['button', 'Stop'], ['button', 'Save CSV'], ['button', 'Leave demo'], ['combobox', 'Rate'], ['radiogroup', 'Time shown'], ['radiogroup', 'Volts'],
+      ['radio', '10 s'], ['radio', 'Fit'], ['checkbox', 'AI0'], ['checkbox', 'DIO15'], ['button', 'All analog inputs'], ['button', 'No digital inputs'],
+      ['group', 'Inputs'], ['toolbar', 'Recording'], ['application', /^Signals\. The left and right arrow keys/],
+    ] as const) assert.equal(await page.getByRole(role, { name, exact: true }).count(), 1, `${role} ${name}`);
+    assert.equal(await page.locator('output:not([aria-live="off"])').count(), 0);
+    // These speak by themselves, so nothing in them may change while a recording runs.
+    await page.evaluate(() => {
+      const spoken = document.querySelectorAll('[role="status"], [role="alert"], [aria-live="polite"]');
+      Object.assign(window, { changes: 0 });
+      const observer = new MutationObserver((found) => void ((window as unknown as { changes: number }).changes += found.length));
+      for (const one of spoken) observer.observe(one, { childList: true, characterData: true, subtree: true });
+    });
+    await recorded(page, 2500);
+    assert.equal(await page.evaluate('changes'), 0);
+    await stop(page);
+    assert.ok(await page.evaluate<number>('changes') > 0); // the notes come back
+  });
+
+  void t.test('a window of 320 pixels, as with a zoom of 400 %, shows everything without a sideways scroll', async (t) => {
+    const page = await openWithBoard(t, { outputs: 1 << 3 }, { viewport: { width: 320, height: 256 } });
+    const tooWide = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter((one) => one.getClientRects().length > 0 && !one.closest('.hidden, svg') && one.getBoundingClientRect().right > innerWidth + 1)
+      .map((one) => `${one.tagName}#${one.id}.${one.className} ${Math.round(one.getBoundingClientRect().right)}`));
+    assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
+    // The button that gets the focus is in view, also when the person had to scroll to the one before.
+    await page.locator('#connect').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const { top, bottom } = document.activeElement!.getBoundingClientRect();
+      return document.activeElement!.id === 'run' && top >= 0 && bottom <= innerHeight;
+    });
+    await highestRate(page, /Hz/);
+    await page.click('#run');
+    await recorded(page, 100);
+    assert.deepEqual([await tooWide(), await page.evaluate(() => document.documentElement.scrollWidth)], [[], 320]);
+    await stop(page);
+    await page.click('#leave');
+    await dialog(page);
+    assert.deepEqual(await tooWide(), []);
+  });
+
+  void t.test('INV-012, INV-013: each refusal has its own text, and a closed prompt has none', async (t) => {
+    for (const [setup, title, link] of [
+      [{ prompt: 'blocked' }, 'A setting of this browser blocks USB devices', /^https:\/\/chromeenterprise\.google\//],
+      [{ heldByAnotherProgram: true }, 'Another program uses this board', null],
+      [{ model: 'Nq3' }, 'This board is a Nyquist 3', /^https:\/\/daqifi\.com\//],
+      [{ firmware: '3.4.4', reportsRates: false }, 'The firmware of this board is too old', /^https:\/\/daqifi\.com\//],
+    ] as const) {
+      const page = await openWithBoard(t, setup);
+      await page.click('#connect');
+      assert.equal((await dialog(page)).title, title);
+      if (link) assert.match((await page.locator('#dialog-link').getAttribute('href'))!, link);
+      else assert.equal(await page.locator('#dialog-link').isVisible(), false);
+      await answer(page, 'Close');
+      await page.waitForSelector('#connect:enabled');
+    }
+    const page = await openWithBoard(t, { prompt: 'cancel' });
+    await page.click('#connect');
+    await page.waitForSelector('#connect:disabled');
+    await page.waitForSelector('#connect:enabled');
+    assert.deepEqual([await page.locator('#dialog').isVisible(), await page.locator('#toast').isVisible()], [false, false]);
+  });
+
+  void t.test('INV-040: the page works behind the headers of the host, and no other page can show it', async (t) => {
+    const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    t.after(() => server.kill());
+    const own = String((await once(server.stdout, 'data'))[0]).trim();
+    const page = await openWithBoard(t, {}, { allowed: /frame-ancestors/i });
+    await page.goto(own);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await stop(page);
+    page.once('dialog', (question) => void question.accept()); // the recording is not saved
+    await page.goto(own);
+    await page.click('#demo'); // its simulated board runs in a worker
+    await recorded(page, 100);
+    // Another address that shows a frame: without our header the page would be in it.
+    const other = createServer((request, response) => {
+      const inner = request.url === '/own';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(inner ? '<p id="own">' : `<iframe src="/own"></iframe><iframe src="${own}"></iframe>`);
+    }).listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    t.after(() => other.close());
+    page.once('dialog', (question) => void question.accept());
+    await page.goto(`http://127.0.0.1:${(other.address() as AddressInfo).port}/`);
+    await page.frameLocator('iframe').first().locator('#own').waitFor({ state: 'attached' });
+    // Firefox gives no answer at all from a frame that it blocks.
+    await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
+  });
+
+  void t.test('INV-042: a recording that is discarded leaves the memory', { skip: engine !== 'chrome' && 'only Chrome tells its memory' }, async (t) => {
+    const page = await openDemo(t);
+    const devtools = await page.context().newCDPSession(page);
+    const kept = async (): Promise<number> => {
+      await devtools.send('HeapProfiler.collectGarbage');
+      const { backingStorageSize } = await devtools.send('Runtime.getHeapUsage') as unknown as { backingStorageSize: number };
+      return backingStorageSize / 2 ** 20;
+    };
+    await stop(page);
+    await page.click('[aria-label="All analog inputs"]');
+    await page.waitForFunction(() => document.querySelector<HTMLOptionElement>('#rate option:last-child')?.value === '4921');
+    await page.selectOption('#rate', '4921');
+    await page.click('#run');
+    await recorded(page, 15_000);
+    await stop(page);
+    assert.ok(await kept() > 0.6, 'the samples are there');
+    await page.click('#leave');
+    await page.waitForSelector('#welcome:visible');
+    assert.ok(await kept() < 0.3, `${await kept()} MB`);
+  });
+
+  void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
+    const missing = await open(t, { init: 'delete Navigator.prototype.serial;' });
+    assert.equal(await missing.locator('#connect').isVisible(), false);
+    assert.match(await missing.locator('#hint').innerText(), /Chrome or Edge on a computer/);
+    assert.equal(await missing.locator('#demo').isEnabled(), true);
+    const insecure = await open(t);
+    const body = await readFile(new URL(url), 'utf8');
+    await insecure.route('http://plain.example/', (route) => route.fulfill({ contentType: 'text/html', body }));
+    await insecure.goto('http://plain.example/');
+    assert.match(await insecure.locator('#hint').innerText(), /secure address/);
+    assert.equal(await insecure.locator('#hint a').getAttribute('href'), 'https://live.daqifi.com');
   });
 });

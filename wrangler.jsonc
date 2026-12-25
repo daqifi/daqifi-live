@@ -1,0 +1,11 @@
+{
+  // The host of the page: files only, with no script on the server. docs/hosting.md has the plan. Nothing is deployed yet.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "daqifi-live",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "none" },
+  // No second address: browsers tie the permission for a board to the address, and these would be public too.
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false
+}

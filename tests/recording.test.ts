@@ -39,9 +39,142 @@ const good = { missing: 0, damaged: 0, incomplete: 0, late: 0 };
 test('INV-024: time stays right when the counter of the board wraps', () => {
   const clock = new SampleClock(HZ, 1000);
   const first = 2 ** 32 - 5 * PERIOD;
-  const seconds = [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => clock.next((first + n * PERIOD) >>> 0));
+  const seconds = [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => clock.next((first + n * PERIOD) >>> 0, n));
   assert.deepEqual(seconds, [0, 1, 2, 3, 4, 5, 6, 9, 10].map((n) => n / 1000));
   assert.equal(clock.missing, 2);
+});
+
+test('INV-024: a computer that slept for ten minutes leaves a gap of ten minutes', () => {
+  const recording = new Recording(setup({ digital: [] }));
+  const add = (n: number, now: number): boolean => recording.add(
+    { ticks: (1 + n * PERIOD) >>> 0, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, now);
+  // The samples come up to three seconds late, and the clock of the computer is set back by an hour.
+  for (const [n, now] of [[0, 0], [1, 1], [2, 2], [600_000, 603_000], [600_001, 603_000], [600_002, -3_000_000], [600_003, -3_000_000]]) {
+    assert.equal(add(n, now), true, `${n}`);
+  }
+  assert.deepEqual([recording.samples, recording.missing, recording.damaged, recording.store.latest], [7, 599_997, 0, 600.003]);
+});
+
+test('INV-024: the length stays right when the page pauses, although old samples wait in the board', () => {
+  for (const hz of [1000, 100]) {
+    const period = HZ / hz;
+    for (const pause of [10, 45, 60, 120, 300, 600, 7200]) {
+      const clock = new SampleClock(HZ, hz);
+      let seconds = 0;
+      const read = (n: number, now: number): void => {
+        const ticks = (1 + n * period) >>> 0 || 1;
+        assert.ok(clock.accepts(ticks, now), `${hz} Hz, ${pause} s, sample ${n}`);
+        seconds = clock.next(ticks, now);
+      };
+      const last = 200 * hz; // the recording has run for 200 seconds
+      const drift = 1.0001; // the clocks of the board and the computer differ
+      for (let n = 0; n <= last; n++) read(n, (n / hz) * 1000 * drift);
+      const resumed = (200 + pause) * 1000 * drift;
+      for (let n = 1; n <= 5 * hz; n++) read(last + n, resumed + n / 100); // these waited, and all come at once
+      const next = last + pause * hz;
+      for (let n = 0; n <= 5 * hz; n++) read(next + n, resumed + 100 + (n / hz) * 1000 * drift);
+      assert.ok(Math.abs(seconds - (205 + pause)) < 1e-6, `${hz} Hz, ${pause} s: ${seconds}`);
+    }
+  }
+});
+
+test('INV-024: a clock that a person sets forward does not make a gap longer, once two minutes have passed', () => {
+  const clock = new SampleClock(HZ, 10);
+  const period = HZ / 10;
+  let seconds = 0;
+  for (let n = 0; n <= 3000; n++) if (n < 2500 || n > 2520) seconds = clock.next((1 + n * period) >>> 0, n * 100 + (n > 1000 ? 3_600_000 : 0));
+  assert.deepEqual([seconds, clock.missing], [300, 21]);
+});
+
+test('INV-023, INV-024: a clock that was just set forward does not make a gap longer', () => {
+  // [clock set forward by, seconds until a sample is lost]
+  for (const [forward, later] of [[60, 5], [3600, 5], [3600, 59], [86_400, 5]]) {
+    const recording = new Recording(setup({ digital: [], limitBytes: 1e8 }));
+    for (let n = 0; n <= 200_000; n++) {
+      if (n === (95 + later) * 1000) continue;
+      const kept = recording.add({ ticks: (1 + n * PERIOD) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + n + (n > 95_000 ? forward * 1000 : 0));
+      assert.ok(kept);
+    }
+    assert.deepEqual([recording.store.latest, recording.missing], [200, 1], `${forward} s, ${later} s later`);
+  }
+});
+
+test('INV-023, INV-024: a clock that was set forward is found out, also at a rate where several gaps fit', () => {
+  // At 5,860 Hz the counter wraps seven times in a whole number of periods, so the stamps fit 0 and 35 wraps.
+  const period = 7168;
+  for (const lost of [43_000, 52_740]) { // 3.3 s and 5 s after the change
+    const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
+    for (let n = 0; n <= 58_600; n++) {
+      if (n === lost) continue;
+      const ms = (n * period * 1000) / HZ;
+      // The samples come in lumps of 50 ms, as from a busy browser.
+      recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + Math.ceil(ms / 50) * 50 + (n >= 23_440 ? 3_600_000 : 0));
+    }
+    assert.deepEqual([recording.store.latest, recording.missing], [(58_600 * period) / HZ, 1], String(lost));
+  }
+});
+
+test('INV-023, INV-024: samples that waited during a sleep do not hide its length', () => {
+  const period = 7168; // the same rate, where the stamps cannot tell
+  const hz = HZ / period;
+  for (const wake of [0, 20, 100, 400, 550, 2000]) { // the samples from before the sleep take this many milliseconds to arrive
+    const recording = new Recording(setup({ digital: [], requestedHz: 5860, limitBytes: 1e8 }));
+    const at = (n: number, now: number): boolean =>
+      recording.add({ ticks: (1 + n * period) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, 1e12 + now);
+    const asleep = Math.round(10 * hz);
+    const waiting = Math.round(0.5 * hz);
+    const awake = Math.round(1210 * hz);
+    for (let n = 0; n <= asleep; n++) at(n, (n * 1000) / hz);
+    for (let n = 1; n <= waiting; n++) at(asleep + n, 1_210_000 + (n / waiting) * wake - wake - 1);
+    for (let n = 0; n <= hz; n++) at(awake + n, 1_210_000 + (n * 1000) / hz);
+    assert.equal(recording.missing, awake - asleep - waiting - 1, `${wake} ms`);
+  }
+});
+
+test('INV-023, INV-024: a short gap between samples that waited is not taken for the pause of the page', () => {
+  const recording = new Recording(setup({ digital: [], requestedHz: 100 }));
+  for (let n = 0; n <= 26_500; n++) {
+    if (n === 20_200 || (n > 20_500 && n < 26_000)) continue; // one is lost, and then the buffers were full
+    const now = n > 20_000 && n < 26_000 ? 260_000 : n * 10;
+    const kept = recording.add({ ticks: (1 + n * 420_000) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 }, 1e12 + now);
+    assert.ok(kept, String(n));
+  }
+  assert.deepEqual([recording.store.latest, recording.missing], [265, 5500]);
+});
+
+test('INV-023, INV-024: a clock that is corrected when the computer wakes up does not change the gap', () => {
+  for (const correction of [-300, 300]) {
+    const recording = new Recording(setup({ digital: [], limitBytes: 1e8 }));
+    for (let n = 0; n <= 900_000; n++) {
+      if (n > 100_000 && n < 700_000) continue;
+      recording.add({ ticks: (1 + n * PERIOD) >>> 0 || 1, count: 1, values: Int32Array.of(5), mask: 0, hasDigital: false, digital: 0 },
+        1e12 + n + (n >= 700_000 ? correction * 1000 : 0));
+    }
+    // Two samples do not fit the clock, and the third one is believed.
+    assert.deepEqual([recording.store.latest, recording.missing], [900, 599_999 + 2], String(correction));
+  }
+});
+
+test('INV-030: a time in a gap has no value', () => {
+  const recording = new Recording(setup());
+  feed(recording, ...[0, 1, 2, 3, 9, 10].map((n) => message(n, [n], 0)));
+  const code = (ms: number): number | null | undefined => recording.at(ms / 1000)?.codes[0];
+  assert.deepEqual([0, 1.4, 3, 4, 6, 8, 9, 10, 12].map(code), [0, 1, 3, 3, undefined, 9, 9, 10, 10]);
+});
+
+test('INV-023, INV-056: a stamp of 0, which the board sends as 1, moves neither the rate nor the raster', () => {
+  const period = 8536; // 4,921 Hz, as the board rounds it
+  for (let zeroAt = 0; zeroAt < 5; zeroAt++) {
+    const clock = new SampleClock(HZ, 4921);
+    const stamps = [0, 1, 2, 3, 4, 5, 16, 17, 18].map((n) => ((n - zeroAt) * period) >>> 0 || 1);
+    for (const [i, ticks] of stamps.entries()) {
+      assert.ok(clock.accepts(ticks, i), `${zeroAt}: ${i}`);
+      clock.next(ticks, i);
+    }
+    assert.deepEqual([clock.rate, clock.missing], [HZ / period, 10], String(zeroAt));
+  }
 });
 
 test('INV-023: missing samples are counted from the time stamps and not filled', () => {

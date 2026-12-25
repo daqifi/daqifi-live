@@ -1,4 +1,4 @@
-import type { DigitalEnvelope, SampleStore } from '../data/store.ts';
+import { type DigitalEnvelope, LINES_BIT, type SampleStore } from '../data/store.ts';
 import type { Recording } from '../session/recording.ts';
 
 export interface View {
@@ -29,6 +29,9 @@ const LOWEST_ANALOG = 28;
 const BLOCK_SPACE = 8;
 const FONT = '500 11px "IBM Plex Mono", monospace';
 
+/** A part of a line starts this many pixels early. Without it, one sample between two gaps would have no length. */
+const START = 0.75;
+
 /** Draws one strip per input on a canvas, like a chart recorder. The digital lines are one block below. */
 export class Chart {
   scale: Scale = 'full';
@@ -49,6 +52,13 @@ export class Chart {
   private digitalHeight = 0;
   private min = new Int16Array(0);
   private max = new Int16Array(0);
+  /** The number of the first slot in the window. */
+  private firstSlot = 0;
+  /** Which inputs go on after a gap in each slot, one bit each. */
+  private gaps = new Uint32Array(0);
+  /** For the strip that is drawn now: the slots that start a new line, and how many pixels each one moves to the side. */
+  private starts = new Uint8Array(0);
+  private moves = new Int8Array(0);
   private digital: DigitalEnvelope = { lows: new Uint16Array(0), highs: new Uint16Array(0) };
   /** The range each strip shows now. In "fit" it moves smoothly to the range of its data. */
   private ranges: [number, number][] = [];
@@ -61,7 +71,9 @@ export class Chart {
     this.axisContext = axis.getContext('2d', { alpha: false })!;
     const observer = new ResizeObserver(() => this.resize());
     for (const element of [scroller, plot, axis]) observer.observe(element);
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.readTheme());
+    for (const query of ['(prefers-color-scheme: dark)', '(forced-colors: active)']) {
+      matchMedia(query).addEventListener('change', () => this.readTheme());
+    }
     this.readTheme();
   }
 
@@ -84,6 +96,11 @@ export class Chart {
     this.resize();
   }
 
+  /** Lets go of the recording. It can hold hundreds of megabytes. */
+  clear(): void {
+    this.recording = null;
+  }
+
   /** `live`: the strip follows the newest sample, so every pen is on the paper. */
   draw(view: View, live: boolean): void {
     const { context, theme, width, height, plotWidth, recording } = this;
@@ -101,6 +118,8 @@ export class Chart {
     const shift = first - (view.end - view.span) / perColumn;
     this.reserve(columns);
     store.envelope(first * perColumn, perColumn, columns, this.min, this.max, this.digital);
+    store.gaps(first * perColumn, perColumn, columns, 1.5 / rate, this.gaps);
+    this.firstSlot = first;
     // Fewer than two samples in a slot: draw the samples themselves, joined by lines.
     const sparse = rate * perColumn < 2;
 
@@ -165,7 +184,33 @@ export class Chart {
       this.min = new Int16Array(size);
       this.max = new Int16Array(size);
     }
+    if (this.gaps.length < columns) {
+      this.gaps = new Uint32Array(columns);
+      this.starts = new Uint8Array(columns);
+      this.moves = new Int8Array(columns);
+    }
     if (this.digital.lows.length < columns) this.digital = { lows: new Uint16Array(columns), highs: new Uint16Array(columns) };
+  }
+
+  /**
+   * A gap that is narrower than a pixel would not show. So the slots on both sides of a gap move one pixel away from
+   * it. That hides no peak. With many gaps next to each other, the line becomes a row of dashes, three pixels each.
+   */
+  private makeRoom(bit: number, columns: number): void {
+    const { gaps, starts, moves } = this;
+    starts.fill(0, 0, columns);
+    moves.fill(0, 0, columns);
+    let earlier = -3;
+    for (let column = 0; column < columns; column++) {
+      if ((gaps[column] & bit) === 0) continue;
+      const crowded = column - earlier < 3;
+      earlier = column;
+      // The slots have fixed times, so the dashes move with the strip and do not flicker.
+      if (crowded && (this.firstSlot + column) % 3 !== 0) continue;
+      starts[column] = 1;
+      moves[column]++;
+      if (column > 0) moves[column - 1]--;
+    }
   }
 
   // --- analog strips ------------------------------------------------------------------------------
@@ -207,7 +252,7 @@ export class Chart {
       context.strokeText(text, 4, at);
       context.fillText(text, 4, at);
     }
-    if (pen) this.drawPen(recording.store, lane, view, y);
+    if (pen) this.drawPen(recording, lane, view, y);
   }
 
   private traceSamples(store: SampleStore, lane: number, view: View, rate: number, y: (code: number) => number): void {
@@ -219,14 +264,15 @@ export class Chart {
       const code = run.code(lane, i);
       if (code === null) return;
       const x = ((seconds - start) / view.span) * plotWidth;
-      if (seconds - previous > longest) context.moveTo(x, y(code));
-      else context.lineTo(x, y(code));
+      if (seconds - previous > longest) context.moveTo(x - START, y(code));
+      context.lineTo(x, y(code));
       previous = seconds;
     });
   }
 
   private traceEnvelope(lane: number, columns: number, shift: number, y: (code: number) => number): void {
-    const { context, min, max } = this;
+    const { context, min, max, starts, moves } = this;
+    this.makeRoom(1 << lane, columns);
     let drawing = false;
     for (let column = 0; column < columns; column++) {
       const low = min[lane * columns + column];
@@ -235,9 +281,9 @@ export class Chart {
         drawing = false;
         continue;
       }
-      const x = column + shift;
-      if (drawing) context.lineTo(x, y(high));
-      else context.moveTo(x, y(high));
+      const x = column + shift + moves[column];
+      if (!drawing || starts[column] === 1) context.moveTo(x - START, y(high));
+      context.lineTo(x, y(high));
       context.lineTo(x, y(low));
       drawing = true;
     }
@@ -277,14 +323,14 @@ export class Chart {
     for (let n = Math.ceil(low / step); n * step <= high + 1e-9; n++) {
       const y = Math.round(top + padding + (analogHeight - 2 * padding) * (1 - (n * step - low) / (high - low))) + 0.5;
       this.rule(y, theme.grid);
-      if (y - top >= 14) labels.push([(n * step).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0), y - 1]);
+      if (y - top >= 14) labels.push([(n * step).toFixed(Math.max(0, Math.ceil(-Math.log10(step) - 1e-9))), y - 1]);
     }
     return labels;
   }
 
-  private drawPen(store: SampleStore, lane: number, view: View, y: (code: number) => number): void {
-    const seconds = Math.min(store.latest, view.end);
-    const code = store.at(seconds)?.codes[lane];
+  private drawPen(recording: Recording, lane: number, view: View, y: (code: number) => number): void {
+    const seconds = Math.min(recording.store.latest, view.end);
+    const code = recording.at(seconds)?.codes[lane];
     if (code === null || code === undefined) return;
     const { context, theme, plotWidth } = this;
     const x = (1 - (view.end - seconds) / view.span) * plotWidth;
@@ -319,16 +365,18 @@ export class Chart {
         const x = ((seconds - start) / view.span) * plotWidth;
         const y = levels & bit ? high : low;
         if (seconds - previous.seconds > 1.5 / rate) {
-          line.moveTo(x, y);
+          line.moveTo(x - START, y);
         } else {
           // The level is known at the samples. Between two of them the line keeps the older one.
           if (previous.y !== y) line.lineTo(x, previous.y);
-          line.lineTo(x, y);
           if (previous.y === high) area.rect(previous.x, high, x - previous.x, low - high);
         }
+        line.lineTo(x, y);
         previous = { seconds, x, y };
       });
     } else {
+      const { starts, moves } = this;
+      this.makeRoom(LINES_BIT, columns);
       const { lows, highs } = this.digital;
       let previous: number | null = null;
       for (let column = 0; column < columns; column++) {
@@ -337,11 +385,12 @@ export class Chart {
           previous = null;
           continue;
         }
-        const x = column + shift;
+        const x = column + shift + moves[column];
+        if (starts[column] === 1) previous = null;
         if (wasHigh) area.rect(x - 0.5, high, 1, low - high);
         // A slot with both levels has a change in it: the line goes to the other level.
         const y: number = wasHigh && wasLow ? (previous === high ? low : high) : wasHigh ? high : low;
-        if (previous === null) line.moveTo(x, y);
+        if (previous === null) line.moveTo(x - START, y);
         else if (previous !== y) line.lineTo(x, previous);
         line.lineTo(x, y);
         previous = y;
@@ -438,6 +487,7 @@ export class Chart {
   private readTheme(): void {
     // A canvas does not know light-dark(), so the browser resolves each colour on an element first.
     const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.setProperty('forced-color-adjust', 'none'); // or each colour would be the same one
     const read = (name: string): string => {
       probe.style.color = `var(${name})`;
       return getComputedStyle(probe).color;

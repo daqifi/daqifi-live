@@ -2,14 +2,18 @@ import './style.css';
 import { startDemo } from '../session/demo.ts';
 import type { Choice } from '../session/inputs.ts';
 import type { Recording } from '../session/recording.ts';
+import { type Refusal, RefusalError } from '../session/refusal.ts';
 import { Session } from '../session/session.ts';
 import { analogSignals, digitalSignals } from '../sim/signals.ts';
 import { SimulatedTransport } from '../transport/simulated.ts';
 import { TransportError } from '../transport/transport.ts';
+import { pickPort, type SerialLike, WebSerialTransport } from '../transport/web-serial.ts';
 import { runBackdrop } from './backdrop.ts';
 import { Chart, type Scale } from './chart.ts';
 import { save, SaveError } from './save.ts';
-import { boardText, endText, facts, hertz, notes, rateChoices, unavailableText } from './text.ts';
+import {
+  boardText, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
+} from './text.ts';
 import { TimeWindow } from './window.ts';
 
 const SPANS = [1, 2, 5, 10, 30, 60];
@@ -47,12 +51,15 @@ async function act(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    report(error);
+    if (!isLoss(error)) report(error);
   } finally {
     busy = false;
     render();
   }
 }
+
+/** The page already shows that the board is gone, with the cause. */
+const isLoss = (error: unknown): boolean => error instanceof TransportError && session?.phase === 'closed';
 
 function report(error: unknown): void {
   const known = error instanceof TransportError || error instanceof SaveError;
@@ -73,20 +80,97 @@ async function openDemo(): Promise<void> {
     $('plot').focus({ preventScroll: true });
   } catch (error) {
     session = null;
-    await demo.close();
+    await demo.release();
     throw error;
   } finally {
     URL.revokeObjectURL(source);
   }
 }
 
+const serial = (navigator as { serial?: SerialLike }).serial;
+const noSupport = missingSupport({ secure: isSecureContext, serial: serial !== undefined });
+
+let connecting = false;
+
+/** Connects the board that the person chooses. The last recording stays on the screen until the next one starts. */
+async function connect(): Promise<void> {
+  let allowStopOf: Refusal | undefined;
+  try {
+    const port = await pickPort(serial!);
+    while (port !== null) {
+      connecting = true;
+      render();
+      const next = new Session(new WebSerialTransport(port), { limitBytes, onChange: () => render() });
+      try {
+        await next.open({ allowStopOf });
+      } catch (error) {
+        if (!(error instanceof RefusalError && error.canStop)) throw error;
+        connecting = false;
+        render();
+        // The person has allowed the stop, and the stream still runs. The same question again would not help.
+        if (allowStopOf && (error.reason === allowStopOf || error.reason === 'stream in progress')) throw new TransportError('The board did not stop its stream. Unplug it and plug it in again, then connect again.');
+        if (!(await ask(refusalText(error)))) return;
+        allowStopOf = error.reason;
+        continue;
+      }
+      const chosen = session !== null && next.continue(session) ? session.choice : { analog: next.analogFound };
+      session = next;
+      return choose(chosen);
+    }
+  } catch (error) {
+    connecting = false;
+    if (error instanceof RefusalError) await ask(refusalText(error));
+    else report(error);
+    const text = error instanceof TransportError && error.release ? releaseText(error.release) : null;
+    if (text) await ask(text);
+  } finally {
+    connecting = false;
+  }
+}
+
+/** Asks before real signals are lost that only this page has. */
+async function mayDiscard(action: string): Promise<boolean> {
+  return !shown?.irreplaceable || ask(discardQuestion(shown, action));
+}
+
+async function start(): Promise<void> {
+  if (await mayDiscard('Replace the recording')) await session!.start({ replaceUnsaved: true });
+}
+
 async function leave(): Promise<void> {
-  await session!.close();
+  if (!(await mayDiscard(session!.phase === 'closed' ? 'Discard the recording' : 'Disconnect and discard'))) return;
+  const { simulated, phase } = session!;
+  const text = releaseText(await session!.release());
   session = shown = null;
+  chart.clear();
+  render();
+  if (text) await ask(text);
+  else if (!simulated && phase !== 'closed') toast('The board is disconnected. Other programs can use it now.');
+}
+
+/** Shows a question. Resolves to true for the second answer, which is the one that changes something. */
+function ask({ title, text, link, answers }: Question): Promise<boolean> {
+  const dialog = $<HTMLDialogElement>('dialog');
+  $('dialog-title').textContent = title;
+  $('dialog-text').textContent = text;
+  $('dialog-link').hidden = !link;
+  $('dialog-link').textContent = link?.text ?? '';
+  $<HTMLAnchorElement>('dialog-link').href = link?.href ?? '';
+  $('dialog-answers').replaceChildren(...answers.map((answer, i) => {
+    const button = element('button', i === 0 ? 'primary' : '', answer);
+    button.addEventListener('click', () => dialog.close(String(i)));
+    button.autofocus = i === 0;
+    return button;
+  }));
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === '1'), { once: true }));
 }
 
 function choose(change: Partial<Choice>): void {
-  session!.choose({ ...session!.choice, ...change }).catch(report);
+  session!.choose({ ...session!.choice, ...change }).catch((error: unknown) => {
+    if (!isLoss(error)) report(error);
+  });
 }
 
 // --- controls -------------------------------------------------------------------------------------
@@ -109,7 +193,7 @@ function radios<T extends string | number>(
 
 function buildControls(): void {
   radios('span', SPANS.map((span) => [span, `${span} s`] as const), time.view.span, (span) => {
-    time.view.span = span;
+    time.span = span;
   });
   radios<Scale>('scale', [['full', '0–5'], ['fit', 'Fit']], 'full', (scale) => {
     chart.scale = scale;
@@ -138,28 +222,71 @@ function buildControls(): void {
     session!.requestedHz = Number($<HTMLSelectElement>('rate').value);
     render();
   });
-  $('run').addEventListener('click', () => void act(() => (session!.phase === 'recording' ? session!.stop() : session!.start())));
+  $('run').addEventListener('click', (event) => {
+    if (event.detail > 1) return; // the second half of a double click would end what the first one began
+    void act(() => (session!.phase === 'recording' || session!.phase === 'stopping' ? session!.stop() : start()));
+  });
   $('save').addEventListener('click', () => void act(async () => {
     if (await save(shown!)) toast(shown!.saved === 'yes' ? 'The recording is saved.' : 'The download started.');
   }));
   $('leave').addEventListener('click', () => void act(leave));
   $('live').addEventListener('click', () => time.follow());
   $('demo').addEventListener('click', () => void act(openDemo));
+  for (const id of ['connect', 'again']) $(id).addEventListener('click', () => void act(connect));
+  $('connect').hidden = noSupport !== null;
+  $('demo').classList.toggle('primary', noSupport !== null);
+  if (noSupport) {
+    $('hint').textContent = `${noSupport.text} `;
+    if (noSupport.link) {
+      const link = element('a', '', noSupport.link);
+      link.href = noSupport.link;
+      $('hint').append(link);
+    }
+  } else {
+    $('hint').textContent = 'No board here? The demo runs a simulated one on this page.';
+  }
+  window.addEventListener('beforeunload', (event) => {
+    if (shown?.irreplaceable) event.preventDefault();
+  });
 }
 
 // --- the page around the strips -------------------------------------------------------------------
 
 let stopBackdrop: (() => void) | null = null;
 
+/** What had the keyboard focus last, unless the person left it. */
+let focused: Element | null = null;
+const usable = (target: Element | null): target is HTMLElement =>
+  target !== null && target !== document.body && !target.matches(':disabled') && target.getClientRects().length > 0;
+document.addEventListener('focusin', (event) => {
+  focused = event.target as Element;
+});
+document.addEventListener('focusout', (event) => {
+  if (usable(event.target as Element)) focused = null;
+});
+
+/** A button that is disabled or goes away loses the focus. Without this, the next Tab would start at the top of the page. */
+function keepFocus(): void {
+  if (busy || focused === null || usable(document.activeElement)) return;
+  [focused, ...['run', 'again', 'connect', 'demo', 'leave'].map($)].find(usable)?.focus(); // this also scrolls to it, when the window is small
+}
+
 /** Shows the state of the session. It runs after each change, and not for each sample. */
 function render(): void {
+  renderState();
+  keepFocus();
+}
+
+function renderState(): void {
   // The start page stays until the board has told what it is.
   const open = session !== null && session.available.digital.length > 0;
   $('welcome').hidden = open;
   $('scope').hidden = $('board').hidden = $('bar-end').hidden = !open;
   if (open) stopBackdrop?.();
   stopBackdrop = open ? null : stopBackdrop ?? runBackdrop($<HTMLCanvasElement>('backdrop'));
-  $<HTMLButtonElement>('demo').disabled = busy;
+  $<HTMLButtonElement>('demo').disabled = $<HTMLButtonElement>('connect').disabled = busy;
+  $('connect').textContent = connecting ? 'Connecting…' : 'Connect a board';
+  $('again').textContent = connecting ? 'Connecting…' : 'Connect again';
   if (!open || !session) return;
 
   if (session.recording !== shown && session.recording) show(session.recording);
@@ -168,6 +295,12 @@ function render(): void {
   $('board-name').textContent = name;
   $('board-detail').textContent = detail;
   $('simulated').hidden = !simulated;
+  const gone = phase === 'closed';
+  $('board').classList.toggle('gone', gone);
+  $('run').hidden = gone;
+  $('again').hidden = !gone;
+  $<HTMLButtonElement>('again').disabled = busy;
+  $('leave').textContent = simulated ? 'Leave demo' : gone ? 'Close' : 'Disconnect';
 
   const running = phase === 'recording' || phase === 'stopping';
   const run = $<HTMLButtonElement>('run');
@@ -204,6 +337,7 @@ function render(): void {
   $<HTMLButtonElement>('leave').disabled = busy;
   $('live').hidden = !running || time.following;
   $('empty').hidden = shown !== null;
+  $('chart').classList.toggle('blank', shown === null);
   renderFacts();
 }
 
@@ -214,7 +348,9 @@ function show(recording: Recording): void {
     const row = element('div', kind);
     const text = element('span', 'label', label);
     text.title = label;
-    row.append(element('b', '', name), text, element('output', '', '–'));
+    const value = element('output', '', '–');
+    value.setAttribute('aria-live', 'off'); // a screen reader would read every change of every input
+    row.append(element('b', '', name), text, value);
     return row;
   };
   const { analog, digital } = recording.setup;
@@ -227,6 +363,7 @@ function show(recording: Recording): void {
 
 function renderFacts(): void {
   setText($('note'), notes(session!).join(' '));
+  setText($('ended'), shown ? endText(shown) : ''); // never hidden, or a screen reader would miss the first text
   if (!shown) return $('facts').replaceChildren();
   const items = facts(shown);
   const list = $('facts');
@@ -243,8 +380,6 @@ function renderFacts(): void {
     setText(item.firstElementChild!, name);
     setText(item.lastElementChild!, value);
   }
-  setText($('ended'), endText(shown));
-  $('ended').hidden = endText(shown) === '';
 }
 
 /** A screen reader repeats a text that is written again, also when it is the same. */
@@ -253,21 +388,23 @@ function setText(target: Element, text: string): void {
 }
 
 /** The value of each input at a time, in the order of the strips. */
-function valuesAt(recording: Recording, seconds: number): { seconds: number; values: string[] } {
+function valuesAt(recording: Recording, asked: number): { seconds: number; values: string[] } {
   const { analog, digital } = recording.setup;
-  const sample = recording.store.at(seconds)!;
+  const { seconds, codes, levels } = recording.at(asked) ?? { seconds: asked, codes: [], levels: null };
   const missing = '–';
   return {
-    seconds: sample.seconds,
+    seconds,
     values: [
-      ...analog.map(({ gain, offset }, i) => (sample.codes[i] === null ? missing : (sample.codes[i] * gain + offset).toFixed(3))),
-      ...digital.map(({ channel }) => (sample.levels === null ? missing : sample.levels & (1 << channel) ? 'High' : 'Low')),
+      ...analog.map(({ gain, offset }, i) => ((codes[i] ?? null) === null ? missing : (codes[i]! * gain + offset).toFixed(3))),
+      ...digital.map(({ channel }) => (levels === null ? missing : levels & (1 << channel) ? 'High' : 'Low')),
     ],
   };
 }
 
 function showValues(recording: Recording): void {
   const { values } = valuesAt(recording, chart.cursor ?? time.view.end);
+  // An old value would look like the one of this moment.
+  if (recording.silent && time.following && chart.cursor === null) values.fill('–');
   for (const [i, output] of [...$('gutter').querySelectorAll('output')].entries()) setText(output, values[i] ?? '');
 }
 
@@ -306,7 +443,8 @@ function frame(now: number): void {
   previousFrame = now;
   if (!shown || shown.samples === 0) return;
   time.advance(elapsed, shown.store.latest, !shown.ended);
-  chart.cursor = time.reading === null ? null : shown.store.at(chart.timeAt(time.reading, time.view))!.seconds;
+  const asked = time.reading === null ? null : chart.timeAt(time.reading, time.view);
+  chart.cursor = asked === null ? null : shown.at(asked)?.seconds ?? asked;
   chart.draw(time.view, time.following);
   if (time.reading !== null || now - previousText > 100) showValues(shown);
   if (now - previousText > 100) {

@@ -2,20 +2,126 @@
 
 ## The demo in this repository, with the simulated board only
 
-These runs are from 2026-12-23, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
+These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recording had 16 analog inputs at 4,921 Hz. Repeat them with `npm run measure`.
 
-| Digital lines | Window | Processor slowed down | Frames per second | Main thread | Lost |
+| Digital lines | Time shown | Processor slowed down | Frames per second | Main thread | Lost |
 | --- | --- | --- | --- | --- | --- |
 | 0 | 10 s | no | 60 | 8% | 0 |
-| 16 | 10 s | no | 60 | 9% | 0 |
-| 16 | 10 s | 4 times | 60 | 34% | 0 |
-| 16 | 1 s | 4 times | 60 | 43% | 0 |
-| 16 | 10 s | 6 times | 60 | 52% | 0 |
+| 16 | 10 s | no | 60 | 8% | 0 |
+| 16 | 10 s | 4 times | 60 | 35% | 0 |
+| 16 | 1 s | 4 times | 60 | 42% | 0 |
+| 16 | 10 s | 6 times | 60 | 59% | 0 |
 
-- One recording of 16 inputs and 16 lines ran until memory was full. It stopped by itself after 19 minutes and 7 seconds, with 5,648,384 samples and no loss. The samples took 256 MB, and the whole page took 532 MB. Later changes to the stop and to the drawing were not in that run.
+- One recording of 16 inputs and 16 lines ran until memory was full, on 2026-12-24. It stopped by itself after 19 minutes and 6 seconds, with 5,640,192 samples and no loss. The samples took 256 MB. The whole page took 55 MB at the start, 483 MB after 15 minutes and 560 MB after the end.
+- A second run took that memory apart. The page kept 256 MB of samples and nothing else that grows without an end. The rest was 295 MB at its peak, after 18 minutes: about 50 MB is the page before a recording, about 90 MB stays with the browser, and about 150 MB was used once and waited to be cleaned up. Chrome gave back about 80 MB by itself after the end. A forced clean-up left 397 MB. The simulated board runs in the same process and is a part of these numbers, so a real board should need less.
+- The page takes no more samples at 256 MB, so its memory does not grow with a longer recording. After **Disconnect and discard**, the samples leave the memory.
+- That recording was saved as a file of 880 MB in 10 seconds, with 5,640,192 rows. The page stopped for up to 0.07 seconds during the save. Repeat the run with `npm run measure -- soak 30`.
+- Other programs used a part of the computer during these runs. The load was between 9 and 12, on 12 processor cores.
 - The browser tests pass in Chrome, Firefox and WebKit, the engine of Safari.
+- A person can do a whole visit with the keyboard. A test does that, from the connection to the saved file and the release.
+- Text has a contrast of at least 4.5 to 1 and marks have at least 3 to 1, in the light and the dark colours. A test calculates it from the style.
+- The page works at 320 pixels, as with a zoom of 400 % on a laptop, and in the high-contrast colours of the system.
+- No person has used the page with a screen reader yet. The tests check names, roles and what speaks by itself.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
-- No run of this repository has used a real board.
+
+## The code of the page with a real board, without a browser
+
+These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. `npm run try-board` uses the session, the decoder and the recording of the page from Node.js. **Chrome and Web Serial were not a part of it.** No wire was connected. Each recording took ten seconds.
+
+| Inputs | Requested | Measured | Samples | Missing | Discarded at the stop |
+| --- | --- | --- | --- | --- | --- |
+| 4 analog, 1 digital | 1,000 Hz | 1,000.0 Hz | 10,007 | 0 | 1 |
+| 16 analog | 4,921 Hz | 4,920.3 Hz | 49,319 | 0 | 0 |
+| 16 analog, 16 digital | 4,921 Hz | 4,920.3 Hz | 49,280 | 0 | 0 |
+| 16 digital | 16,000 Hz | 15,981.7 Hz | 159,868 | 0 | 148 |
+
+- All 13 checks passed. The board was asked for its settings before and after, and they were the same.
+- The board answers the question about its stream between the samples, also at the highest rate. The page asks it before each stop.
+- A first run passed 11 of 13 checks. The board had discarded 1 sample in one recording and 25 in another at the stop. The page counted them right, and the script took them for a loss. At a stop, the board throws away what still waits in its queue. The most was 148 samples, or 9 ms.
+- After these runs, the page got a last question right before each start, and it now reads back each change of the monitoring. The script ran again with that code on the same day, right after a restart of the board. All 13 checks passed, and the board answered the question before each start. No sample was missing in 10,008, 49,280, 49,275 and 159,870 samples.
+- Not a part of these runs: a wire on an input, a pulled cable, and a computer that sleeps. The next section has the first two.
+
+## The page with a real board, in a browser
+
+The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. The browser was Dia 1.63, which is built on Chromium. **Google Chrome itself was not used with this version of the page.** The rate was 1,000 Hz, with `AI0` and `DIO0`.
+
+| Step | Result |
+| --- | --- |
+| Connect a board | The port picker of the browser opened the board. The page showed its type and firmware. |
+| +5 V on `AI0` | 4.98 V while the wire was in, and 0.01 V before and after |
+| +5 V and then ground on `DIO0` | High for 3.8 seconds, and then low |
+| Stop | 19,131 samples, 0 missing, 1 discarded at the stop |
+| Save CSV | 19,131 rows with 1 ms between all of them, and no empty cell. The last time is `19.130000`. |
+| Pull the cable while it records | The recording ended and stayed on the page, with 10,674 samples and 0 missing. The page said that the board was unplugged. |
+| Connect again | The board was connected, with the same inputs. The old recording was still there, and the page asked before it replaced it. |
+| Disconnect during a recording | The page asked first. Then it showed the start page. Nine settings, read by a separate program, were the same as before the try. |
+| The DAQiFi app after that | It connected over USB in 1.8 seconds and recorded `AI0` at 100 Hz: 522 samples, all saved. |
+
+- The app was the code of version 4.0.2 with some later changes. A test program ran it without a window and used the commands behind its buttons. It did not write to the SD card.
+- The +5 V came from the board itself. Nobody measured it with another instrument, so this says nothing about the accuracy.
+- Not tried: the step with the lid of a laptop.
+
+## Connecting a board, with the simulated board only
+
+These checks are from 2026-12-23. The tests put a simulated board behind a stand-in for Web Serial. The simulator follows the source of firmware 3.10.0.
+
+- The page asks four questions on one line: `SYSTem:StreamData?;:SYSTem:STReam:INTerface?;:SYSTem:STORage:SD:ENAble?;:SYSTem:ECHO?`. The answers come back on one line, such as `1;0;0;1`. The page can find that line between the samples of a stream. The firmware source supports this, and a real board has answered it since. The slices [Connect a board](../model/slices/connect-board.md) and [Show available inputs](../model/slices/show-available-inputs.md) still say that their queries were not tried on a board. That was true when they were approved.
+- The page leaves a stream to the SD card or to WiFi alone until the person allows the stop. It stops a stream that goes to USB only.
+- After a release, the simulated board had its earlier inputs, digital port, monitoring, stream format, power state and echo. Its stream target was USB.
+- The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
+- A blocked browser setting looks almost like a prompt that the person closed. In Chrome on a Mac, with the setting for serial ports on "block", the prompt failed with the same error after 8 ms. The page takes a failure within 200 ms for a blocked setting. This was not tried with a policy or on a Chromebook.
+- The source of Chromium decides which setting helps an administrator, read on 2026-12-24. The prompt checks `SerialAskForUrls`, `SerialBlockedForUrls` and `DefaultSerialGuardSetting`. `SerialAllowUsbDevicesForUrls` counts only for a page that opens a device without a prompt. This page named that setting before, and it would not have helped.
+- When the page does not read for some minutes, the board keeps old samples in its buffers and drops new ones. After that, the page took the length of the pause from the wrong sample. A pause of 120 seconds made the recording 102 seconds too short. Now a test has pauses from 10 seconds to 2 hours, and each length is right.
+
+## Replies of a real board in the tests
+
+- `tests/fixtures/replies-3.10.0.json` has nine replies that one Nyquist 1 with firmware 3.10.0 sent over USB on 2026-12-23. The simulated board sends the same bytes.
+- `tests/fixtures/capabilities-3.7.2.json` is the capability report of a Nyquist 1 with firmware 3.7.2. It comes from the tests of Daqifi.Core. The serial number is replaced by zeros.
+- The samples in the tests are made by this repository. The script in [Try a real board](try-a-board.md) has kept the bytes of real streams on the computer that ran it. They are not a part of the tests yet.
+
+## The simulated board against the firmware source
+
+On 2026-12-24, every command that the page sends was compared with the source of firmware 3.10.0. The simulated board now does these things too:
+
+- With an input that shares an ADC, the board sends nothing at the first tick. The first sample comes after two periods. At 1 Hz that is two seconds.
+- A board in standby accepts the command to switch on at once. It needs about 1.2 seconds, and up to 5 seconds more if the charger is not ready.
+- The board refuses to turn SD logging off while it still closes a file. The firmware source mentions waits of more than 100 seconds. The page tries for 10 seconds.
+- Firmware before 3.8.0 reads its counter for each sample, so its time stamps are not exact. How far they are off was not measured. The tests use up to 10 microseconds, and the page accepts about 25.
+
+A board whose last stream went over WiFi can answer that its target is WiFi although nobody chose that, and gives no sign that tells the two cases apart. The page leaves the target on USB, which means "the connection that the start comes from". A program on WiFi can then still start a stream over WiFi.
+
+## Another program between the check and the start
+
+Right before each start, the page asks in one line if the board streams, and for its target, SD logging, format, monitoring and inputs. It starts nothing if an answer is missing or not the expected one. Before that, it asks again for each chosen digital line.
+
+**A gap of some milliseconds stays.** Firmware 3.10.0 runs the commands from USB and from WiFi in two tasks, and it has no command that checks and starts in one step. A program that sends a command over WiFi exactly between the last answer and the start can still do this:
+
+- Turn SD logging on. The stream then writes over the last recording on the card.
+- Choose other inputs. Their values then get the names of the inputs on the page.
+- Take a digital line for a counter, or make it an output. The recording then has `0` for it.
+
+The page cannot see this. So no other program may use the board while the page does.
+
+## Visits with random faults, with the simulated board only
+
+On 2026-12-24, a program made visits to simulated boards with random settings, firmware and delays. Up to 30% of the commands were lost, bytes were lost, boards got stuck, and boards were unplugged. In each visit, every step must end, the port must be released, each setting must be back or named, and "nothing lost" must be true.
+
+- It found one error of the page. Bytes that are lost before the first sample or after the last one leave no gap, and the page said that nothing was lost. The board counts the samples that it took and the ones that it discarded at the stop, so the page now compares them. In the firmware source, the difference is the number of samples that a computer must have.
+- After that, 1,000 of 1,000 visits were right. In 409 of them the board did not connect, mostly because its replies were lost.
+- Firmware before 3.10.0 does not count the discarded samples. The page cannot compare then, and says that the end is not checked.
+- Repeat it with `npm run faults`.
+
+## The saved file
+
+On 2026-12-24, a test made samples, sent them as bytes through the decoder, and worked back from each cell of the file to what was sent. `npm test` does that for 36 seconds at the highest rate. `npm run prove-csv` does it for 18 minutes.
+
+- 5,281,739 rows with 16 inputs and 16 lines had no wrong cell. The file had 824 MB.
+- 32,225 samples were missing. Each one has no row, and the times after it are right.
+- 1,548 samples lacked a value. Those cells are empty.
+- Two days at one sample per second were right too. There a gap is longer than the counter of the board can count.
+- Volts have four decimals. All 4,096 readings of an input stay different, and each one leads back to its reading.
+
+The samples were made by the test. This says nothing about the accuracy of a board.
 
 ## The proof of concept
 
@@ -58,8 +164,10 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
 - A Chromebook, Windows or Linux.
 - A browser that a school or a company manages.
-- Digital lines from a real board. The decoder read them from test files that Google.Protobuf wrote. The simulated board sends them as the firmware source describes.
+- A wire on a digital line other than `DIO0`.
 - The accuracy of the voltages.
 - Firmware versions other than 3.10.0, and more than one board.
 - A computer that sleeps during a recording.
-- The queries that detect an SD card recording before the first stop command.
+- A check by hand in the window of the desktop app after a release. A test program did that check without a window.
+- A real board that records to its SD card, or streams over WiFi, while the page connects. The board has answered the queries for this, but only while it was idle or streamed over USB.
+- A real SD card recording that the page stops. The text on the page says that the part up to the stop stays on the card. The firmware source closes the file at a stop.

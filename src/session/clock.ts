@@ -3,28 +3,62 @@
  * the first sample, and counts the samples that are missing between two stamps.
  *
  * The board stamps sample N at exactly `first + N x period`, so a longer step is a loss and nothing else.
+ * Firmware before 3.8.0 is not `exact`: each stamp can be some microseconds late.
+ * After a gap the counter can have wrapped more than once, for example while the computer slept. The clock of
+ * the computer (`now`, in milliseconds) then tells how often. The step since the last sample is no help there:
+ * after a pause of the page, the old samples that waited arrive at the same moment as the first new one.
  */
 export class SampleClock {
+  /** How late one stamp of older firmware can be, in seconds. Nobody has measured it, so this is generous. */
+  private static readonly LATE = 25e-6;
+  private static readonly MINUTE = 60_000;
+  /**
+   * In milliseconds: samples that keep pace within STEADY for as long as SOON were not waiting. A clock that is
+   * then ahead by more than AHEAD was set. A shorter SOON would take a slow wake-up from sleep for a clock that was
+   * set. Only 5,860 Hz needs this: the raster cannot tell there, because a gap of 7 wraps more fits it too.
+   */
+  private static readonly STEADY = 500;
+  private static readonly SOON = 3000;
+  private static readonly AHEAD = 3000;
+  /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
+  private static readonly WRAPS = 150;
   private readonly tickHz: number;
   /** The period that was asked for. The board rounds it up to whole cycles of its timer. */
   private readonly requested: number;
+  private readonly exact: boolean;
   private period = 0;
   private previous = 0;
+  /**
+   * When the first sample was taken by the clock of the computer: the smallest difference between its time and ours.
+   * It is taken anew each minute, because the two clocks drift and a person can set one. The minute before still
+   * counts, so that samples that waited do not spoil it.
+   */
+  private origin = Infinity;
+  private originBefore = Infinity;
+  private originSince = -Infinity;
+  /** The difference between the two clocks that the samples have now, and since when. */
+  private level = -Infinity;
+  private levelSince = 0;
   private elapsed = 0;
   private started = false;
   private gaps = 0;
   /** Steps with a gap from before the period was known. */
   private earlyGaps: number[] = [];
   private suspects = 0;
+  private clockIsWrong = false;
+  /** Without exact stamps, one step says little about the rate. All of them together do. */
+  private periods = 0;
 
-  constructor(tickHz: number, requestedHz: number) {
+  constructor(tickHz: number, requestedHz: number, exact = true) {
+    this.exact = exact;
     this.tickHz = tickHz;
     this.requested = tickHz / requestedHz;
   }
 
   /** Samples per second by the board's own stamps, or null before a step without a gap. */
   get rate(): number | null {
-    return this.period === 0 ? null : this.tickHz / this.period;
+    if (this.period === 0) return null;
+    return this.exact ? this.tickHz / this.period : (this.tickHz * this.periods) / this.elapsed;
   }
 
   get missing(): number {
@@ -33,38 +67,99 @@ export class SampleClock {
 
   /**
    * Whether a stamp fits the raster of the ones before. Damaged bytes can look like a sample with a wrong
-   * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved.
+   * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved, or
+   * the clock of the computer is wrong.
    */
-  accepts(ticks: number): boolean {
+  accepts(ticks: number, now: number): boolean {
     if (!this.started) return true;
-    const step = (ticks - this.previous) >>> 0;
+    this.clockIsWrong = this.suspects === 2;
+    const step = this.step(this.stampOf(ticks), now);
     const period = this.period || this.requested;
     const periods = Math.round(step / period);
-    // The raster is exact, but the board sends 1 for a stamp of 0.
-    const slack = this.period === 0 ? 0.1 * period + 0.002 * step : 1;
+    const slack = this.exact && this.period !== 0 ? 1
+      : Math.min(0.45 * period, 0.1 * period + 0.002 * step + (this.exact ? 0 : SampleClock.LATE * this.tickHz));
     if ((periods >= 1 && Math.abs(step - periods * period) <= slack) || ++this.suspects === 3) {
       this.suspects = 0;
       return true;
     }
+    this.clockIsWrong = false;
     return false;
   }
 
-  next(ticks: number): number {
+  next(sent: number, now: number): number {
+    const ticks = this.stampOf(sent);
+    const step = this.started ? this.step(ticks, now) : 0;
+    this.clockIsWrong = false;
+    const unsure = ticks === 1 || this.previous === 1; // one of them can be a 0, and the step is then one tick off
+    this.previous = ticks;
     if (!this.started) {
       this.started = true;
-      this.previous = ticks;
+      this.compareClocks(now);
       return 0;
     }
-    const step = (ticks - this.previous) >>> 0;
-    this.previous = ticks;
     this.elapsed += step;
+    this.compareClocks(now);
+    this.periods += this.lost(step) + 1;
     if (step > 1.5 * this.requested) {
       if (this.period === 0) this.earlyGaps.push(step);
       else this.gaps += this.lost(step);
-    } else if (this.period === 0 || step < this.period) {
+    } else if (!this.exact) {
+      this.period = this.requested;
+    } else if (!unsure && (this.period === 0 || step < this.period)) {
       this.period = step;
     }
     return this.elapsed / this.tickHz;
+  }
+
+  private compareClocks(now: number): void {
+    const origin = now - (this.elapsed / this.tickHz) * 1000;
+    if (Math.abs(origin - this.level) > SampleClock.STEADY) {
+      this.level = origin;
+      this.levelSince = now;
+    } else if (now - this.levelSince > SampleClock.SOON && origin - Math.min(this.origin, this.originBefore) > SampleClock.AHEAD) {
+      // Samples that waited arrive faster than they were taken. These keep pace, so somebody has set the clock forward.
+      this.origin = this.originBefore = Infinity;
+      this.originSince = now;
+    }
+    if (Math.abs(now - this.originSince) > SampleClock.MINUTE) {
+      this.originBefore = this.origin;
+      this.origin = Infinity;
+      this.originSince = now;
+    }
+    this.origin = Math.min(this.origin, origin);
+  }
+
+  /** The board sends 1 for a stamp of 0. */
+  private stampOf(ticks: number): number {
+    return ticks === 1 && this.period !== 0 && (-this.previous >>> 0) % this.period === 0 ? 0 : ticks;
+  }
+
+  private step(ticks: number, now: number): number {
+    const step = (ticks - this.previous) >>> 0;
+    if (step <= 1.5 * this.requested) return step; // no gap, whatever the clock of the computer says
+    const sinceFirst = ((now - Math.min(this.origin, this.originBefore)) / 1000) * this.tickHz;
+    const byClock = Math.max(0, Math.round((sinceFirst - this.elapsed - step) / 2 ** 32));
+    return step + this.wraps(step, byClock) * 2 ** 32;
+  }
+
+  /**
+   * A person or a time server can have set the clock of the computer. With exact stamps, only a few numbers of
+   * wraps put a sample on the raster: at the usual rates, none fits by chance within hours of the right one.
+   */
+  private wraps(step: number, byClock: number): number {
+    const { period } = this;
+    if (!this.exact || period === 0) return byClock;
+    const fits = (wraps: number): boolean => {
+      const rest = (step + wraps * 2 ** 32) % period;
+      return wraps >= 0 && (rest <= 1 || rest >= period - 1);
+    };
+    if (fits(byClock)) return byClock;
+    if (fits(0)) return 0;
+    for (let away = 1; this.clockIsWrong && away <= SampleClock.WRAPS; away++) {
+      const near = [byClock - away, byClock + away].find(fits);
+      if (near !== undefined) return near;
+    }
+    return byClock;
   }
 
   private lost(step: number): number {

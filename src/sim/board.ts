@@ -45,8 +45,13 @@ interface Command {
   pattern: string;
   /** Runs during a stream. The others are refused then, with -221. */
   whileStreaming?: boolean;
+  /** Firmware 3.5.0 is the first with it. */
+  since350?: boolean;
   run(args: string[]): string | void;
 }
+
+/** The values of SYSTem:STReam:INTerface. */
+const TARGETS = { usb: 0, wifi: 1, sd: 2, 'usb and sd': 3 } as const;
 
 class ScpiFault extends Error {
   readonly code: number;
@@ -62,6 +67,23 @@ export interface BoardState {
   firmware?: string;
   sdLogging?: boolean;
   monitoring?: boolean;
+  /** Where a stream goes that another program started. */
+  stream?: keyof typeof TARGETS;
+  /** The name of the model: Nq1, Nq2 or Nq3. */
+  model?: string;
+  /** -1 = no echo and no prompt. */
+  echo?: number;
+  /** 0 = standby, 1 = on. */
+  power?: number;
+  format?: number;
+  /** How long it takes to come out of standby. The firmware looks once a second, and then needs 0.2 s. */
+  powerUpMs?: number;
+  /** Firmware before 3.8.0 reads its counter for each sample, a little late each time. Up to this many ticks here. */
+  stampJitterTicks?: number;
+  mask?: number;
+  digitalPort?: boolean;
+  /** False for firmware before 3.5.0, which has no capability report and no query for SD logging. */
+  reportsRates?: boolean;
   /** Digital lines, as bit masks: set as outputs, used by another function, and not answered for. */
   outputs?: number;
   owned?: number;
@@ -69,6 +91,8 @@ export interface BoardState {
   /** False for firmware that does not count the samples it discards at a stop. */
   countsDiscarded?: boolean;
 }
+
+const SERIAL = 0xd0d0_0000_0000_0001n;
 
 /**
  * A Nyquist 1 at the level of its USB bytes: SCPI text in, SCPI text and protobuf frames out. It does
@@ -78,10 +102,10 @@ export interface BoardState {
  * It has no clock of its own: the caller says what time it is.
  */
 export class SimulatedBoard {
-  mask = 1;
+  mask: number;
   streaming = false;
   /** The digital port streams all 16 lines or none. */
-  digitalPort = false;
+  digitalPort: boolean;
   /** Set to lose one input for a tick now and then, as a real ADC can (the message gets a mask). */
   missOneIn = 0;
   /** Set to drop a digital reading now and then, as a full queue does. */
@@ -91,8 +115,14 @@ export class SimulatedBoard {
   monitoring: boolean;
 
   private readonly state: BoardState;
-  private sdLogging: boolean;
-  private echo = true;
+  sdLogging: boolean;
+  echo: number;
+  power: number;
+  format: number;
+  target: number;
+  private powerUpAt = Infinity;
+  /** Set to refuse to turn SD logging off, as a board does while its card is busy. */
+  cardBusy = false;
   private rate = 0;
   private readonly errors: [number, string][] = [];
   private line = '';
@@ -124,6 +154,18 @@ export class SimulatedBoard {
     this.noise = new Noise(state.seed);
     this.sdLogging = state.sdLogging ?? false;
     this.monitoring = state.monitoring ?? true;
+    this.mask = state.mask ?? 1;
+    this.digitalPort = state.digitalPort ?? false;
+    this.echo = state.echo ?? 1;
+    this.power = state.power ?? 1;
+    this.format = state.format ?? 0;
+    this.target = TARGETS[state.stream ?? 'usb'];
+  }
+
+  /** The settings that a program can change, without the ones that a stream has. */
+  get settings(): Record<string, number | boolean> {
+    const { mask, digitalPort, monitoring, format, target, power, echo } = this;
+    return { mask, digitalPort, monitoring, format, target, power, echo };
   }
 
   /** Bytes waiting to be read. */
@@ -133,6 +175,10 @@ export class SimulatedBoard {
 
   get firmware(): string {
     return this.state.firmware ?? '3.10.0';
+  }
+
+  get model(): string {
+    return this.state.model ?? 'Nq1';
   }
 
   get takenSamples(): number {
@@ -159,6 +205,11 @@ export class SimulatedBoard {
   /** Moves the board's clock on: takes every sample that is due and encodes what fits. */
   run(nowMs: number): void {
     this.now = nowMs;
+    if (nowMs >= this.powerUpAt) {
+      this.power = 1;
+      this.powerUpAt = Infinity;
+    }
+    if (this.state.stream && this.startedAt === 0) this.start(100);
     if (!this.streaming) return;
     const due = Math.floor(((nowMs - this.startedAt) / 1000) * (TIMESTAMP_HZ / this.periodTicks));
     while (this.emitted < due) this.trigger();
@@ -194,6 +245,8 @@ export class SimulatedBoard {
 
   private trigger(): void {
     const n = this.emitted++;
+    // The inputs that share an ADC have no value yet at the first tick, and the firmware then sends nothing.
+    if (n === 0 && this.enabled.some((i) => !DEDICATED.has(i))) return;
     if (this.poolUsed === POOL_SAMPLES) {
       this.stats.dropped++;
       return;
@@ -214,7 +267,8 @@ export class SimulatedBoard {
       this.stats.digitalDropped++;
     }
     // The firmware never sends 0, which protobuf would leave out.
-    this.poolTicks[slot] = Math.max(1, (this.baseTicks + n * this.periodTicks) % 2 ** 32);
+    const late = Math.floor(Math.random() * ((this.state.stampJitterTicks ?? 0) + 1));
+    this.poolTicks[slot] = Math.max(1, (this.baseTicks + n * this.periodTicks + late) % 2 ** 32);
     this.poolUsed++;
     this.stats.streamed++;
     this.encode();
@@ -235,7 +289,7 @@ export class SimulatedBoard {
         this.writer.reset(), this.poolTicks[slot], this.poolValues, slot * CHANNELS, this.enabled.length, this.poolMask[slot],
         this.poolDigital[slot], 0xffff & ~(this.state.outputs ?? 0),
       );
-      this.write(message);
+      if (this.target === TARGETS.usb || this.target === TARGETS['usb and sd']) this.write(message);
       this.stats.bytes += message.length;
       this.poolRead = (this.poolRead + 1) % POOL_SAMPLES;
       this.poolUsed--;
@@ -244,34 +298,61 @@ export class SimulatedBoard {
 
   // --- commands -----------------------------------------------------------------------------------
 
+  /** One line. It can hold several commands with `;` between them, and their replies then share a line too. */
   private execute(input: string): void {
-    if (this.echo) this.writeText(`${input}\r\n`);
-    const [header, rest = ''] = splitOnce(input, ' ');
-    const args = rest === '' ? [] : rest.split(',').map((arg) => arg.trim());
-    try {
-      const command = this.commands.find((candidate) => headerMatches(candidate.pattern, header));
-      if (!command) throw new ScpiFault(-113, 'Undefined header');
-      if (this.streaming && !command.whileStreaming) throw new ScpiFault(-221, 'Settings conflict');
-      const reply = command.run(args);
-      if (reply !== undefined) this.writeText(`${reply}\r\n`);
-    } catch (error) {
-      if (!(error instanceof ScpiFault)) throw error;
-      this.errors.push([error.code, error.message]);
-      // An error is also pushed as a line, except into a running stream, where it would break a frame.
-      if (!this.streaming) this.writeText(`**ERROR: ${error.code}, "${error.message}"\r\n`);
+    if (this.echo > -1) this.writeText(`${input}\r\n`);
+    let open = false;
+    for (const unit of input.split(';')) {
+      const [header, rest = ''] = splitOnce(unit.trim(), ' ');
+      const args = rest === '' ? [] : rest.split(',').map((arg) => arg.trim());
+      try {
+        const command = this.commands.find((candidate) => headerMatches(candidate.pattern, header));
+        if (!command || (command.since350 && this.state.reportsRates === false)) throw new ScpiFault(-113, 'Undefined header');
+        if (this.streaming && !command.whileStreaming) throw new ScpiFault(-221, 'Settings conflict');
+        const reply = command.run(args);
+        if (reply === undefined) continue;
+        this.writeText(`${open ? ';' : ''}${reply}`);
+        open = true;
+      } catch (error) {
+        if (!(error instanceof ScpiFault)) throw error;
+        this.errors.push([error.code, error.message]);
+        if (open) this.writeText('\r\n');
+        open = false;
+        // An error is also pushed as a line, except into a running stream, where it would break a frame.
+        if (!this.streaming || this.target === TARGETS.wifi) this.writeText(`**ERROR: ${error.code}, "${error.message}"\r\n`);
+      }
     }
-    if (this.echo && !this.streaming) this.writeText('DAQIFI> ');
+    if (open) this.writeText('\r\n');
+    if (this.echo > -1) this.writeText('DAQIFI> ');
   }
 
   private readonly commands: Command[] = [
     {
       pattern: 'SYSTem:ECHO', whileStreaming: true,
-      run: ([value]) => { this.echo = integer(value, -1, 1) >= 0; },
+      run: ([value]) => { this.echo = integer(value, -1, 1); },
     },
-    { pattern: 'SYSTem:POWer:STATe', run: ([value]) => { integer(value, 0, 2); } },
-    { pattern: 'SYSTem:STReam:FORmat', run: ([value]) => { integer(value, 0, 0); } },
-    { pattern: 'SYSTem:STReam:INTerface', run: ([value]) => { integer(value, 0, 0); } },
-    { pattern: '*IDN?', whileStreaming: true, run: () => `DAQiFi,Nq1,0,${this.firmware}` },
+    { pattern: 'SYSTem:ECHO?', whileStreaming: true, run: () => `${this.echo}` },
+    {
+      pattern: 'SYSTem:POWer:STATe',
+      run: ([value]) => {
+        const wanted = integer(value, 0, 2);
+        if (wanted > 0 && this.power === 0) this.powerUpAt = this.now + (this.state.powerUpMs ?? 1200);
+        else this.power = wanted;
+      },
+    },
+    { pattern: 'SYSTem:POWer:STATe?', whileStreaming: true, run: () => `${this.power}` },
+    { pattern: 'SYSTem:STReam:FORmat', run: ([value]) => { this.format = integer(value, 0, 3); } },
+    { pattern: 'SYSTem:STReam:FORmat?', whileStreaming: true, run: () => `${this.format}` },
+    {
+      pattern: 'SYSTem:STReam:INTerface',
+      run: ([value]) => {
+        const target = integer(value, 0, 3);
+        if (target >= TARGETS.sd && !this.sdLogging) throw new ScpiFault(-200, 'Execution error');
+        this.target = target;
+      },
+    },
+    { pattern: 'SYSTem:STReam:INTerface?', whileStreaming: true, run: () => `${this.target}` },
+    { pattern: '*IDN?', whileStreaming: true, run: () => `DAQiFi,${this.model},0,01-02` },
     {
       pattern: 'SYSTem:ERRor?', whileStreaming: true,
       run: () => {
@@ -286,11 +367,19 @@ export class SimulatedBoard {
         this.write(new Writer().varint(body.length).raw(body).raw([0x0d, 0x0a]).take());
       },
     },
-    { pattern: 'CONFigure:CAPabilities:JSON?', run: () => this.capabilities() },
+    { pattern: 'CONFigure:CAPabilities:JSON?', since350: true, run: () => this.capabilities() },
     { pattern: 'CONFigure:ADC:OBDiag', run: ([value]) => { this.monitoring = integer(value, 0, 1) === 1; } },
     { pattern: 'CONFigure:ADC:OBDiag?', run: () => (this.monitoring ? '1' : '0') },
-    { pattern: 'SYSTem:STORage:SD:ENAble', run: ([value]) => { this.sdLogging = integer(value, 0, 1) === 1; } },
-    { pattern: 'SYSTem:STORage:SD:ENAble?', whileStreaming: true, run: () => (this.sdLogging ? '1' : '0') },
+    {
+      pattern: 'SYSTem:STORage:SD:ENAble',
+      run: ([value]) => {
+        if (this.cardBusy) throw new ScpiFault(-200, 'Execution error');
+        this.sdLogging = integer(value, 0, 1) === 1;
+        if (!this.sdLogging && this.target >= TARGETS.sd) this.target = TARGETS.usb;
+      },
+    },
+    { pattern: 'SYSTem:STORage:SD:ENAble?', since350: true, whileStreaming: true, run: () => (this.sdLogging ? '1' : '0') },
+    { pattern: 'ENAble:VOLTage:DC?', run: () => `${this.mask}` },
     {
       pattern: 'ENAble:VOLTage:DC',
       run: ([value]) => { this.mask = integer(value, 0, 0x7fffffff) & 0xffff; },
@@ -323,6 +412,7 @@ export class SimulatedBoard {
   ];
 
   private start(hz: number): void {
+    if (this.power === 0) throw new ScpiFault(-200, 'Execution error');
     const limit = maxRateHz(this.mask, this.monitoring, this.digitalPort);
     if (limit === 0) throw new ScpiFault(-221, 'Settings conflict');
     if (hz > limit) throw new ScpiFault(-222, 'Data out of range');
@@ -360,7 +450,7 @@ export class SimulatedBoard {
       .floats(29, sixteen(1)).floats(31, sixteen(1)).floats(32, sixteen(0))
       .uint32(35, 16).blob(37, [0xff, 0xff]).uint32(40, 12)
       .text(55, 'DAQIFI').uint32(56, 9760).text(57, 'Demo board')
-      .text(66, 'Nq1').text(67, '2.0.0').text(68, this.firmware).uint64(69, 0xd0d0_0000_0000_0001n)
+      .text(66, this.model).text(67, '2.0.0').text(68, this.firmware).uint64(69, SERIAL)
       .uint32(70, STREAM_TIMER_HZ).uint32(71, ticksPerSample)
       .uint32(72, this.rate ? Math.floor((STREAM_TIMER_HZ * 1000) / Math.ceil(STREAM_TIMER_HZ / this.rate)) : 0)
       .take();
@@ -370,7 +460,7 @@ export class SimulatedBoard {
   private capabilities(): string {
     return JSON.stringify({
       schema_version: 2,
-      identity: { vendor: 'DAQiFi', model: 'Nyquist', variant: 'NQ1', firmware_rev: this.firmware, usb: { vid: USB_VENDOR_ID, pid: USB_PRODUCT_ID, class: 'CDC' } },
+      identity: { vendor: 'DAQiFi', model: 'Nyquist', variant: this.model.toUpperCase(), serial: SERIAL.toString(16).toUpperCase(), firmware_rev: this.firmware, usb: { vid: USB_VENDOR_ID, pid: USB_PRODUCT_ID, class: 'CDC' } },
       channels: [
         ...Array.from({ length: CHANNELS }, (_, id) => ({
           id, kind: 'analog-input', unit: 'V', resolution_bits: 12, simultaneous: DEDICATED.has(id), ranges: [{ min: 0, max: 5 }],

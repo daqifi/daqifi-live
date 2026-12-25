@@ -1,5 +1,7 @@
 import type { Limits, Session } from '../session/session.ts';
-import type { Recording } from '../session/recording.ts';
+import { MEMORY_FULL, type Recording, STOPPED } from '../session/recording.ts';
+import type { RefusalError } from '../session/refusal.ts';
+import type { Release } from '../transport/transport.ts';
 
 /** Every number and message on the page that depends on the board or the recording. */
 
@@ -30,18 +32,24 @@ export function period(hz: number): string {
   return `${Number(value.toPrecision(3))} ${unit}`;
 }
 
-export function boardText({ simulated, board }: Session): { name: string; detail: string } {
+export function boardText({ simulated, board, phase }: Session): { name: string; detail: string } {
+  if (phase === 'closed') return { name: 'No board connected', detail: '' };
   return simulated
     ? { name: 'Demo board', detail: `Firmware ${board.firmware}` }
-    : { name: board.partNumber === 'Nq1' ? 'Nyquist 1' : board.partNumber, detail: `Firmware ${board.firmware} · ${board.serial.slice(-6)}` };
+    : { name: board.partNumber === 'Nq1' ? 'Nyquist 1' : board.partNumber, detail: `On USB · Firmware ${board.firmware} · ${board.serial.slice(-6)}` };
 }
 
 /** What the person has to know before the next start, or about the recording that runs. */
 export function notes(session: Session): string[] {
   const { phase, recording, limits, requestedHz, choice } = session;
-  if (phase === 'closed') return [];
+  // The text at the end of the recording gives the cause, if there is one.
+  if (phase === 'closed') {
+    if (session.lostReason === null) return [];
+    return [...(recording?.endReason === session.lostReason ? [] : [session.lostReason]), 'Plug the board in, then select Connect again.'];
+  }
   if (phase === 'recording' && recording) {
     return [
+      recording.silent && `No samples since ${duration(recording.store.latest)}. Check the board and its cable.`,
       recording.secondsLeft < 60 && 'Less than one minute of memory is left. The recording will then stop.',
       'Stop to change the inputs or the rate.',
       recording.setup.monitoringPaused && 'The board paused its voltage and temperature checks.',
@@ -54,7 +62,7 @@ export function notes(session: Session): string[] {
     session.mayStillStream && 'The board did not confirm the stop. It can still be streaming.',
     session.monitoringUnconfirmed && 'The board did not confirm that its voltage and temperature checks are on again.',
     session.pausesMonitoring(requestedHz) && `Above ${hertz(limits.monitored)} the board pauses its own voltage and temperature checks.`,
-    choice.digital !== 0 && `A pulse on a digital line can be missed if it is shorter than ${period(requestedHz)}.`,
+    choice.digital !== 0 && `At ${hertz(requestedHz)}, a pulse on a digital line can be missed if it is shorter than ${period(requestedHz)}.`,
   ].filter((note) => typeof note === 'string');
 }
 
@@ -65,16 +73,19 @@ export interface Fact {
 }
 
 /** The counts stay apart: one damaged part can also leave a gap. No count from the board is not the same as zero. */
-export function lossText({ missing, damaged, incomplete, discardedAtStop, boardDropped, boardAgrees, nothingLost }: Recording): string {
+export function lossText({ setup, measuredHz, missing, damaged, incomplete, discardedAtStop, lostAtEnds, boardDropped, boardAgrees, nothingLost, silent }: Recording): string {
   if (nothingLost) return 'None';
+  const hz = measuredHz ?? setup.requestedHz;
   const count = (value: number | null, word: string): string | false => value !== null && value > 0 && `${grouped.format(value)} ${word}`;
   return [
-    `${grouped.format(missing)} missing`,
+    `${grouped.format(missing)} missing${missing / hz >= 0.1 ? ` (${grouped.format(missing / hz)} s)` : ''}`,
     count(damaged, 'damaged'),
     count(incomplete, 'incomplete'),
+    count(lostAtEnds, 'lost at the start or the end'),
     count(discardedAtStop, 'discarded at the stop'),
-    boardDropped === null ? 'no count from the board' : discardedAtStop === null && 'the end is not checked',
-    typeof boardDropped === 'number' && !boardAgrees && `the board counted ${grouped.format(boardDropped)}`,
+    silent && 'no samples arrive now',
+    boardDropped === null ? 'no count from the board' : (discardedAtStop === null || lostAtEnds === null) && 'the end is not checked',
+    typeof boardDropped === 'number' && !boardAgrees && `the board says that it dropped ${boardDropped === 0 ? 'none' : grouped.format(boardDropped)}`,
   ].filter((part) => typeof part === 'string').join(' · ');
 }
 
@@ -85,7 +96,7 @@ export function facts(recording: Recording): Fact[] {
   return [
     { name: 'Length', value: duration(store.latest) },
     { name: 'Samples', value: grouped.format(samples) },
-    { name: 'Lost', value: lossText(recording), state: nothingLost ? 'good' : unbroken ? 'warn' : 'bad' },
+    { name: 'Lost', value: lossText(recording), state: nothingLost ? 'good' : unbroken && !recording.lostAtEnds ? 'warn' : 'bad' },
     { name: 'Requested', value: hertz(setup.requestedHz) },
     { name: 'Measured', value: measuredHz === null ? 'not measured' : hertz(measuredHz) },
     ended
@@ -95,8 +106,10 @@ export function facts(recording: Recording): Fact[] {
 }
 
 /** Why the recording ended, unless the person stopped it. Samples that came after the end are named too. */
-export function endText({ memoryFull, nothingLost, late }: Recording): string {
+export function endText({ memoryFull, nothingLost, late, endReason }: Recording): string {
   return [
+    endReason !== null && endReason !== MEMORY_FULL && endReason !== STOPPED
+      && `${endReason} The recording ended, and every sample that arrived is here.`,
     memoryFull && 'The recording stopped because memory was full.',
     memoryFull && (nothingLost ? 'It is complete up to that moment.' : 'Every sample that arrived up to that moment is here.'),
     late > 0 && `${grouped.format(late)} ${late === 1 ? 'sample' : 'samples'} arrived too late and ${late === 1 ? 'is' : 'are'} not in the recording.`,
@@ -109,3 +122,102 @@ export function unavailableText(prefix: string, reasons: readonly (string | null
   for (const [i, reason] of reasons.entries()) if (reason !== null) groups.set(reason, [...(groups.get(reason) ?? []), `${prefix}${i}`]);
   return [...groups].map(([reason, names]) => `${names.length === reasons.length ? `All ${prefix}` : names.join(', ')}: ${reason}`);
 }
+
+export interface Question {
+  title: string;
+  text: string;
+  link?: { text: string; href: string };
+  /** The first one changes nothing. Escape means the same. */
+  answers: [string, ...string[]];
+}
+
+export const ADDRESS = 'https://live.daqifi.com';
+const APP = { text: 'Get the DAQiFi app', href: 'https://daqifi.com/software/' };
+
+/** What went wrong, and one step that helps. */
+export function refusalText({ reason, found }: RefusalError): Question {
+  switch (reason) {
+    case 'recording to SD card': return {
+      title: 'This board is recording to its SD card',
+      text: 'Another program started that recording. If you stop it, the part up to now stays on the card.',
+      answers: ['Leave it alone', 'Stop the recording and connect'],
+    };
+    case 'streaming over WiFi': return {
+      title: 'This board is streaming over WiFi',
+      text: 'Another program receives these samples. If you stop the stream, that program gets no more of them.',
+      answers: ['Leave it alone', 'Stop the stream and connect'],
+    };
+    case 'stream in progress': return {
+      title: 'This board is already sending samples',
+      text: 'The board did not say where they go. If you stop the stream, a recording on its SD card can end too.',
+      answers: ['Leave it alone', 'Stop the stream and connect'],
+    };
+    case 'another model': return {
+      title: `This board is a ${found}`,
+      text: 'This page supports the Nyquist 1. Use the DAQiFi app for this board.',
+      link: APP,
+      answers: ['Close'],
+    };
+    case 'firmware too old': return {
+      title: 'The firmware of this board is too old',
+      text: `The board has version ${found}, which does not report how fast it can sample. Update the firmware with the DAQiFi app, then connect again.`,
+      link: APP,
+      answers: ['Close'],
+    };
+    case 'SD logging still on': return {
+      title: 'The SD card of this board is busy',
+      text: 'The board did not turn its SD card recording off, so a stream could write over the last recording. Wait one minute, then connect again.',
+      answers: ['Close'],
+    };
+    case 'port in use': return {
+      title: 'Another program uses this board',
+      text: 'Disconnect the board in the DAQiFi app or in the other browser tab, then connect again.',
+      answers: ['Close'],
+    };
+    case 'no answer': return {
+      title: 'The board did not answer',
+      text: 'Unplug the board and plug it in again. Wait until it has started, then connect again.',
+      answers: ['Close'],
+    };
+    case 'blocked by a setting': return {
+      title: 'A setting of this browser blocks USB devices',
+      text: `The administrator of this computer can add ${ADDRESS} to the setting SerialAskForUrls.`,
+      link: { text: 'The setting, for administrators', href: 'https://chromeenterprise.google/policies/serial-ask-for-urls/' },
+      answers: ['Close'],
+    };
+  }
+}
+
+/** Why this browser cannot connect a board, or null if it can. */
+export function missingSupport({ secure, serial }: { secure: boolean; serial: boolean }): { text: string; link?: string } | null {
+  if (!secure) return { text: 'The browser needs a secure address to connect a board. Open', link: ADDRESS };
+  return serial ? null : { text: 'To connect a board, open this page in Chrome or Edge on a computer. The demo works in this browser.' };
+}
+
+/** Before an unsaved recording is lost. */
+export function discardQuestion({ saved, ended }: Recording, action: string): Question {
+  return saved === 'download started' ? {
+    title: 'Is the file complete?',
+    text: 'The browser does not tell this page if the download was completed. Look for the file in your downloads. If you go on, the file stays, and the page removes its own copy.',
+    answers: ['Go back', action],
+  } : {
+    title: 'This recording is not saved',
+    text: `It is only in this page. If you go on, it is lost. To save it, go back and select ${ended ? '' : 'Stop, and then '}Save CSV.`,
+    answers: ['Go back', action],
+  };
+}
+
+/** What is different on the board after the release, or null if nothing is. */
+export function releaseText({ notRestored, sdLoggingTurnedOff }: Release): Question | null {
+  if (notRestored.length === 0 && !sdLoggingTurnedOff) return null;
+  return {
+    title: 'The board is disconnected',
+    text: [
+      notRestored.length > 0 && `The board did not confirm its earlier settings for ${listed(notRestored)}. Restart the board to be sure.`,
+      sdLoggingTurnedOff && 'Recording to the SD card was on before. It is off now, because the next USB stream would write over the last recording.',
+    ].filter((sentence) => typeof sentence === 'string').join(' '),
+    answers: ['Close'],
+  };
+}
+
+const listed = (names: string[]): string => new Intl.ListFormat('en', { type: 'conjunction' }).format(names);

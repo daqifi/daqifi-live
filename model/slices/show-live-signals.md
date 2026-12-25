@@ -4,11 +4,11 @@ pattern: state-view
 swimlane: Experimenter → Recording
 status: ready-to-implement
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-23
-ratifiedHash: sha256:ac7be47e1725c2310b4b293eb11aab4748863a7a74e84ec855a8cdc7e3e9180d
-ratifiedSections: (preamble)=622c4eb7ff407821; Drawing contract=402cd7d44514784f; Invariants=3b7340f99f4a13f9; Open Questions=1aface390f0aba9c; Scenarios=54028a3a27fb6b53
+ratifiedOn: 2026-12-24
+ratifiedHash: sha256:0fca900b9f7fd4fed69a4f54bfdf5f6ce285c9c07ff55c5764c36669146ea25e
+ratifiedSections: (preamble)=622c4eb7ff407821; Drawing contract=402cd7d44514784f; Invariants=2c4f2e7e60b78461; Open Questions=1aface390f0aba9c; Scenarios=54028a3a27fb6b53
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-23
+reviewedOn: 2026-12-24
 version: 1
 ---
 
@@ -21,7 +21,7 @@ Answer one question: what does the signal look like now, and what did it look li
 - INV-028 — Convert readings to volts with the range and calibration that the board reports.
 - INV-029 — Show every peak in the window, at every zoom.
 - INV-065 — Show each digital line as high or low. Show every change in the window, at every zoom.
-- INV-030 — Show missing samples as a gap in the line.
+- INV-030 — Show missing samples as a gap in the line, at every zoom.
 - INV-031 — Draw at 60 frames per second with 16 analog inputs and 16 digital lines on the slowest supported computer.
 
 ## Scenarios

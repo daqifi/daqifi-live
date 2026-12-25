@@ -41,10 +41,14 @@ export async function save(recording: Recording): Promise<boolean> {
 
 async function download(recording: Recording, name: string): Promise<void> {
   const encoder = new TextEncoder();
-  const parts: Uint8Array<ArrayBuffer>[] = [];
+  // The browser copies a blob at once when it is made. In small ones, the page can draw in between.
+  const parts: Blob[] = [];
+  let from = performance.now();
   for (const part of csvParts(recording)) {
-    parts.push(encoder.encode(part));
-    if (parts.length % 32 === 0) await new Promise((resolve) => setTimeout(resolve)); // let the page draw
+    parts.push(new Blob([encoder.encode(part)]));
+    if (performance.now() - from < 12) continue;
+    await new Promise((resolve) => setTimeout(resolve)); // let the page draw
+    from = performance.now();
   }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(parts, { type: 'text/csv' }));
