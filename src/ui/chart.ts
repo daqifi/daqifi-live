@@ -35,6 +35,12 @@ const SPARSE = 2;
 /** A part of a line starts this many pixels early. Without it, one sample between two gaps would have no length. */
 const START = 0.75;
 
+/**
+ * How far from the reading line a peak still counts, in pixels. A distance of exactly one pixel can come out as
+ * 1.0000000000001. The largest recording has an error of about a ten millionth of a pixel.
+ */
+const REACH = 1 + 1e-6;
+
 /** Draws one strip per input on a canvas, like a chart recorder. The digital lines are one block below. */
 export class Chart {
   scale: Scale = 'full';
@@ -113,11 +119,13 @@ export class Chart {
       low = Math.min(low, lowest);
       high = Math.max(high, highest);
     };
-    // A distance of one pixel can come out as 1.0000000000001.
-    const near = (at: number): boolean => Math.abs(at - x) <= 1 + 1e-6;
+    // Only this decides what counts. Both searches below look further, so that their own rounding leaves nothing out.
+    const near = (at: number): boolean => Math.abs(at - x) <= REACH;
     const start = view.end - view.span;
     if (perPixel < SPARSE) {
-      recording.store.visit(start + (x - 1) * perColumn, start + (x + 1) * perColumn, (seconds, run, i) => {
+      // Never outside the window: the strip does not show those samples.
+      const [from, to] = [Math.max(start, start + (x - 2) * perColumn), Math.min(view.end, start + (x + 2) * perColumn)];
+      recording.store.visit(from, to, (seconds, run, i) => {
         const one = run.code(lane, i);
         if (one !== null && near((seconds - start) / perColumn)) include(one, one);
       });
@@ -126,7 +134,7 @@ export class Chart {
       const shift = this.firstSlot - start / perColumn;
       this.makeRoom(1 << lane, columns);
       const middle = Math.round(x - shift);
-      for (let column = Math.max(0, middle - 2); column <= Math.min(columns - 1, middle + 2); column++) {
+      for (let column = Math.max(0, middle - 3); column <= Math.min(columns - 1, middle + 3); column++) {
         const at = lane * columns + column;
         if (this.min[at] <= this.max[at] && near(column + shift + this.moves[column])) include(this.min[at], this.max[at]);
       }
