@@ -65,7 +65,7 @@ The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-
 
 These checks are from 2026-12-23. The tests put a simulated board behind a stand-in for Web Serial. The simulator follows the source of firmware 3.10.0.
 
-- The page asks four questions on one line: `SYSTem:StreamData?;:SYSTem:STReam:INTerface?;:SYSTem:STORage:SD:ENAble?;:SYSTem:ECHO?`. The answers come back on one line, such as `1;0;0;1`. The page can find that line between the samples of a stream. The firmware source supports this, and a real board has answered it since.
+- The page asks four questions on one line: `SYSTem:StreamData?;:SYSTem:STReam:INTerface?;:SYSTem:STORage:SD:ENAble?;:SYSTem:ECHO?`. The answers come back on one line, such as `1;0;0;1`. The page can find that line between the samples of a stream. The firmware source supports this, and a real board has answered it since. The slices [Connect a board](../model/slices/connect-board.md) and [Show available inputs](../model/slices/show-available-inputs.md) still say that their queries were not tried on a board. That was true when they were approved.
 - The page leaves a stream to the SD card or to WiFi alone until the person allows the stop. It stops a stream that goes to USB only.
 - After a release, the simulated board had its earlier inputs, digital port, monitoring, stream format, power state and echo. Its stream target was USB.
 - The page cannot put back the rate of the last stream. The board only takes a rate together with a start.
@@ -77,7 +77,7 @@ These checks are from 2026-12-23. The tests put a simulated board behind a stand
 
 - `tests/fixtures/replies-3.10.0.json` has nine replies that one Nyquist 1 with firmware 3.10.0 sent over USB on 2026-12-23. The simulated board sends the same bytes.
 - `tests/fixtures/capabilities-3.7.2.json` is the capability report of a Nyquist 1 with firmware 3.7.2. It comes from the tests of Daqifi.Core. The serial number is replaced by zeros.
-- The samples in the tests are made by this repository. Nobody has kept the bytes of a real stream. The script in [Try a real board](try-a-board.md) keeps them.
+- The samples in the tests are made by this repository. The script in [Try a real board](try-a-board.md) has kept the bytes of real streams on the computer that ran it. They are not a part of the tests yet.
 
 ## The simulated board against the firmware source
 
@@ -168,6 +168,6 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 - The accuracy of the voltages.
 - Firmware versions other than 3.10.0, and more than one board.
 - A computer that sleeps during a recording.
-- The queries that detect an SD card recording before the first stop command.
-- The release of a board with the code of this repository.
+- A check by hand in the window of the desktop app after a release. A test program did that check without a window.
+- A real board that records to its SD card, or streams over WiFi, while the page connects. The board has answered the queries for this, but only while it was idle or streamed over USB.
 - A real SD card recording that the page stops. The text on the page says that the part up to the stop stays on the card. The firmware source closes the file at a stop.
