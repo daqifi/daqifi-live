@@ -113,11 +113,13 @@ export class Chart {
       low = Math.min(low, lowest);
       high = Math.max(high, highest);
     };
+    // A distance of one pixel can come out as 1.0000000000001.
+    const near = (at: number): boolean => Math.abs(at - x) <= 1 + 1e-6;
     const start = view.end - view.span;
     if (perPixel < SPARSE) {
       recording.store.visit(start + (x - 1) * perColumn, start + (x + 1) * perColumn, (seconds, run, i) => {
-        const near = run.code(lane, i);
-        if (near !== null && Math.abs((seconds - start) / perColumn - x) <= 1) include(near, near);
+        const one = run.code(lane, i);
+        if (one !== null && near((seconds - start) / perColumn)) include(one, one);
       });
     } else {
       const columns = Math.ceil(this.plotWidth) + 1;
@@ -126,7 +128,7 @@ export class Chart {
       const middle = Math.round(x - shift);
       for (let column = Math.max(0, middle - 2); column <= Math.min(columns - 1, middle + 2); column++) {
         const at = lane * columns + column;
-        if (this.min[at] <= this.max[at] && Math.abs(column + shift + this.moves[column] - x) <= 1) include(this.min[at], this.max[at]);
+        if (this.min[at] <= this.max[at] && near(column + shift + this.moves[column])) include(this.min[at], this.max[at]);
       }
     }
     const { gain, offset } = recording.setup.analog[lane];

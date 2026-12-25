@@ -124,6 +124,20 @@ test('INV-082: a peak beside a gap has its value where the strip shows it', () =
   }
 });
 
+test('INV-082: a peak that is exactly one pixel away counts, and one that is two pixels away does not', () => {
+  // At 1 s the strip draws the samples themselves, and at 60 s the slots.
+  for (const [count, span, peaks] of [[3001, 1, [2100, 2300, 2700, 2710, 2990]], [60_001, 60, [2000, 20_000, 41_000, 59_000]]] as const) {
+    for (const peak of peaks) {
+      const recording = record(count, (n) => ({ code: n === peak ? 4095 : 2048 }));
+      const drawing = draw(recording, span);
+      const x = Math.round(highest(drawing.lines[0])[0]);
+      assert.ok(Math.abs(highest(drawing.lines[0])[0] - x) < 1e-6, `the peak is on a whole pixel: ${highest(drawing.lines[0])[0]}`);
+      const seen = [-2, -1, 0, 1, 2].map((away) => read(recording, drawing, x + away).range![1] > 4.9);
+      assert.deepEqual(seen, [false, true, true, true, false], `${peak}, ${span} s, ${x}`);
+    }
+  }
+});
+
 test('INV-082: the sample at the reading line is never outside the lowest and the highest value', () => {
   const recording = record(60_000, (n) => ({ code: (n * 2654435761) % 4096 }));
   for (const span of WINDOWS) {
