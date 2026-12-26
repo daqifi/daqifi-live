@@ -138,6 +138,8 @@ storyline "Record a signal" after "Try it without a board" {
     view Live Signals from "Samples Stored" note "slices/show-live-signals.md" {
       "time stamps"
       volts derived
+      "lowest volts"? derived
+      "highest volts"? derived
       levels
     }
     ui Strip Chart @Experimenter

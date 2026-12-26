@@ -136,6 +136,11 @@ select:disabled { opacity: 0.6; }
 .lane ~ .lines { margin-top: 7px; border-top: 1px solid var(--line); }
 .lane b, .line b { font: 500 13px/1.2 var(--mono); color: var(--ink-2); }
 .label { overflow: hidden; font-size: 13px; line-height: 1.2; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+/* It takes the place of the label, so that nothing moves when the pointer comes. */
+.range { font: 500 11px/1.1 var(--mono); color: var(--ink-3); }
+.range::after { content: " V"; }
+.range:empty, .label:has(+ .range:not(:empty)) { display: none; }
+.lane:has(.range:not(:empty)) { align-items: center; }
 output { font: 500 14px/1.2 var(--mono); text-align: right; }
 .line output { font-size: 13px; }
 @container (min-height: 54px) {
@@ -206,6 +211,11 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .chart { --names: 104px; }
   .lane, .line { grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding: 0 6px; }
   .label { display: none; }
+  @container (max-height: 53.9px) {
+    .range { grid-area: 2 / 1 / auto / -1; font-size: 10px; line-height: 1; text-align: right; white-space: nowrap; }
+    .range::after { content: none; }
+    .range + output { grid-area: 1 / 2; }
+  }
   .welcome-text { padding: 24px; justify-content: flex-start; }
   #backdrop { mask-image: linear-gradient(180deg, transparent 55%, #000 80%); }
   .facts { gap: 0 14px; }

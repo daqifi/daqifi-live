@@ -29,8 +29,17 @@ const LOWEST_ANALOG = 28;
 const BLOCK_SPACE = 8;
 const FONT = '500 11px "IBM Plex Mono", monospace';
 
+/** With fewer samples than this in a pixel, the strip shows the samples themselves, joined by lines. */
+const SPARSE = 2;
+
 /** A part of a line starts this many pixels early. Without it, one sample between two gaps would have no length. */
 const START = 0.75;
+
+/**
+ * How far from the reading line a peak still counts, in pixels. A distance of exactly one pixel can come out as
+ * 1.0000000000001. The largest recording has an error of about a ten millionth of a pixel.
+ */
+const REACH = 1 + 1e-6;
 
 /** Draws one strip per input on a canvas, like a chart recorder. The digital lines are one block below. */
 export class Chart {
@@ -45,6 +54,8 @@ export class Chart {
   private readonly axisContext: CanvasRenderingContext2D;
   private recording: Recording | null = null;
   private theme!: Theme;
+  /** The size of an element has changed since the last layout. */
+  private outdated = false;
   private width = 0;
   private height = 0;
   private axisWidth = 0;
@@ -69,7 +80,11 @@ export class Chart {
     this.axis = axis;
     this.context = plot.getContext('2d', { alpha: false })!;
     this.axisContext = axis.getContext('2d', { alpha: false })!;
-    const observer = new ResizeObserver(() => this.resize());
+    // A new height changes the elements that are observed, so the browser must be done with its round first.
+    const observer = new ResizeObserver(() => {
+      this.outdated = true;
+      requestAnimationFrame(() => this.settle());
+    });
     for (const element of [scroller, plot, axis]) observer.observe(element);
     for (const query of ['(prefers-color-scheme: dark)', '(forced-colors: active)']) {
       matchMedia(query).addEventListener('change', () => this.readTheme());
@@ -90,6 +105,44 @@ export class Chart {
     return view.end - view.span * (1 - x / this.plotWidth);
   }
 
+  /**
+   * The lowest and highest volts that the strip shows up to one pixel from `x`: a pointer is seldom exactly on a peak.
+   * `code` is the nearest sample. It reads the last drawing. Null when a pixel has no more than one sample.
+   */
+  rangeAt(lane: number, x: number, view: View, code: number): [number, number] | null {
+    const recording = this.recording!;
+    const perColumn = view.span / this.plotWidth;
+    const perPixel = (recording.measuredHz ?? recording.setup.requestedHz) * perColumn;
+    if (perPixel <= 1) return null;
+    let [low, high] = [code, code];
+    const include = (lowest: number, highest: number): void => {
+      low = Math.min(low, lowest);
+      high = Math.max(high, highest);
+    };
+    // Only this decides what counts. Both searches below look further, so that their own rounding leaves nothing out.
+    const near = (at: number): boolean => Math.abs(at - x) <= REACH;
+    const start = view.end - view.span;
+    if (perPixel < SPARSE) {
+      // Never outside the window: the strip does not show those samples.
+      const [from, to] = [Math.max(start, start + (x - 2) * perColumn), Math.min(view.end, start + (x + 2) * perColumn)];
+      recording.store.visit(from, to, (seconds, run, i) => {
+        const one = run.code(lane, i);
+        if (one !== null && near((seconds - start) / perColumn)) include(one, one);
+      });
+    } else {
+      const columns = Math.ceil(this.plotWidth) + 1;
+      const shift = this.firstSlot - start / perColumn;
+      this.makeRoom(1 << lane, columns);
+      const middle = Math.round(x - shift);
+      for (let column = Math.max(0, middle - 3); column <= Math.min(columns - 1, middle + 3); column++) {
+        const at = lane * columns + column;
+        if (this.min[at] <= this.max[at] && near(column + shift + this.moves[column])) include(this.min[at], this.max[at]);
+      }
+    }
+    const { gain, offset } = recording.setup.analog[lane];
+    return [low * gain + offset, high * gain + offset];
+  }
+
   show(recording: Recording): void {
     this.recording = recording;
     this.ranges = recording.setup.analog.map(() => [...FULL_SCALE]);
@@ -103,6 +156,7 @@ export class Chart {
 
   /** `live`: the strip follows the newest sample, so every pen is on the paper. */
   draw(view: View, live: boolean): void {
+    this.settle();
     const { context, theme, width, height, plotWidth, recording } = this;
     if (width === 0 || height === 0 || !recording) return;
     const { store, setup } = recording;
@@ -120,8 +174,7 @@ export class Chart {
     store.envelope(first * perColumn, perColumn, columns, this.min, this.max, this.digital);
     store.gaps(first * perColumn, perColumn, columns, 1.5 / rate, this.gaps);
     this.firstSlot = first;
-    // Fewer than two samples in a slot: draw the samples themselves, joined by lines.
-    const sparse = rate * perColumn < 2;
+    const sparse = rate * perColumn < SPARSE;
 
     const from = this.scroller.scrollTop;
     const to = from + this.scroller.clientHeight;
@@ -149,7 +202,13 @@ export class Chart {
     return analog === 0 ? 0 : analog * this.analogHeight + BLOCK_SPACE;
   }
 
+  /** It runs right before a drawing if there is one, because a canvas with a new size is empty. */
+  private settle(): void {
+    if (this.outdated) this.resize();
+  }
+
   private resize(): void {
+    this.outdated = false;
     const analog = this.recording?.setup.analog.length ?? 0;
     const digital = this.recording?.setup.digital.length ?? 0;
     const room = this.scroller.clientHeight;
