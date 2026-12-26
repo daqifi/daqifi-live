@@ -43,7 +43,7 @@ These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac
 
 ## The page with a real board, in a browser
 
-The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. The browser was Dia 1.63, which is built on Chromium. **Google Chrome itself was not used with this version of the page.** The rate was 1,000 Hz, with `AI0` and `DIO0`.
+The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. The browser was Dia 1.63, which is built on Chromium. Google Chrome itself was not used that day. It [has passed since](#the-page-with-a-real-board-in-google-chrome-on-a-mac). The rate was 1,000 Hz, with `AI0` and `DIO0`.
 
 | Step | Result |
 | --- | --- |
@@ -75,6 +75,16 @@ On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Edge 159.0.44
 
 - **Nobody pulled the cable.** The virtual machine let go of the board, so the board kept its power.
 - Not tried: a wire on an input, the DAQiFi app after the release, the lid of a laptop, Chrome on Windows, and a computer that runs Windows without a virtual machine.
+
+## The page with a real board, in Google Chrome on a Mac
+
+On 2026-12-26, the page also passed in Google Chrome on a Mac, with a real board. A wire connected `DIO0` to `AI0`, and `DIO0` was switched on and off five times.
+
+- `AI0` showed 5.00 V and 0.00 V, and `DIO0` showed `High` and `Low`.
+- The recording had 25,393 samples, and none was lost.
+- The report for this page did not give the version of Chrome or how `DIO0` was switched. The page itself never drives an output.
+- Not tried: a pulled USB cable. That worked on 2026-12-24 [in Dia](#the-page-with-a-real-board-in-a-browser).
+- The 5 V came from the board, so this says nothing about the accuracy.
 
 ## Connecting a board, with the simulated board only
 
