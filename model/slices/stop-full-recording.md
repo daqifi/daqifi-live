@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: automation
 swimlane: Memory guard → Recording
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/24
+shippedVersion: 1
+shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-24
 ratifiedHash: sha256:9386dd7b8944aa9e5ca5a0f0718d7570eaf1c50d1d95e59a4c5cd2b175f33432

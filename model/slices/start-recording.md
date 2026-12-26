@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: state-change
 swimlane: Experimenter → Recording
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/24
+shippedVersion: 1
+shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-23
 ratifiedHash: sha256:94e929e072f4a12009f23383f58b4c1421dbf12437aeac4db8aea73015d4a3c9

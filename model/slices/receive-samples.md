@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: translation
 swimlane: Board stream → Recording
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/24
+shippedVersion: 1
+shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-24
 ratifiedHash: sha256:aa95b42bc53e48c15754e0468ab0e4e8bd57931aad24e23feec691c426b714ae
