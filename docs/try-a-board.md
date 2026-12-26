@@ -1,6 +1,6 @@
 # Try a real board
 
-**Both parts have passed with [one real board](evidence.md#the-page-with-a-real-board-in-a-browser).** Part 2 ran in Dia, a browser that is built on Chromium, and not in Google Chrome. Nobody has tried the step with the lid of a laptop. The try takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
+**Both parts have passed with [one real board](evidence.md#the-page-with-a-real-board-in-a-browser).** Part 2 ran in Dia, a browser that is built on Chromium. On 2026-12-26, the page also ran in [Google Chrome on a Mac](evidence.md#the-page-with-a-real-board-in-google-chrome-on-a-mac) and in [Edge on Windows](evidence.md#the-page-with-a-real-board-on-windows), without some of the steps. Nobody has tried the step with the lid of a laptop. The try takes about 15 minutes and has two parts. Stop at the first thing that looks different, and [send what you saw](#if-something-is-different).
 
 **Your board and its SD card are safe if no other program uses the board.** Nothing here writes to the card or deletes from it, and nothing changes the memory that the board keeps without power. The end of this page has [each change and how to undo it](#what-changes-on-the-board).
 

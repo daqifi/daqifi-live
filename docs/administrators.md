@@ -27,4 +27,4 @@ The prompt of this page lists only devices with the USB vendor 1240 and the prod
 - It sends nothing to a server. Recordings stay in the page until the person saves them as a CSV file on the computer. The browser enforces this with a content security policy.
 - It stores nothing in the browser, and has no cookies and no statistics.
 
-Nobody has tested the setting on a managed Chromebook yet.
+Nobody has tested the page or the setting on a Chromebook yet.

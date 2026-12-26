@@ -43,7 +43,7 @@ These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac
 
 ## The page with a real board, in a browser
 
-The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. The browser was Dia 1.63, which is built on Chromium. **Google Chrome itself was not used with this version of the page.** The rate was 1,000 Hz, with `AI0` and `DIO0`.
+The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. The browser was Dia 1.63, which is built on Chromium. Google Chrome itself was not used that day. It [has passed since](#the-page-with-a-real-board-in-google-chrome-on-a-mac). The rate was 1,000 Hz, with `AI0` and `DIO0`.
 
 | Step | Result |
 | --- | --- |
@@ -60,6 +60,38 @@ The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-
 - The app was the code of version 4.0.2 with some later changes. A test program ran it without a window and used the commands behind its buttons. It did not write to the SD card.
 - The +5 V came from the board itself. Nobody measured it with another instrument, so this says nothing about the accuracy.
 - Not tried: the step with the lid of a laptop.
+
+## The page with a real board, on Windows
+
+On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Edge 159.0.4402.78 on Windows 11 Pro ARM64, version 10.0.26300. Windows ran in a virtual machine on a Mac. The board was one Nyquist 1 with firmware 3.10.0. The page was commit c2c1ed2, opened as a file from the disk.
+
+| Step | Result |
+| --- | --- |
+| Connect a board | The port picker showed `Nyquist (COM5)`. The page connected. |
+| Record at 1,000 Hz, then stop | 27 seconds, with 27,162 samples, 0 missing and 1 discarded at the stop |
+| Save CSV | 27,162 rows. The last time is `27.161`, as on the page. |
+| Take the board away while it records | The recording ended and stayed on the page, with 12,056 samples. The page said that the board was unplugged or restarted, and `0 missing · no count from the board`. |
+| Connect again, and disconnect | Both worked as described. |
+
+- **Nobody pulled the cable.** The virtual machine let go of the board, so the board kept its power.
+- Not tried: a wire on an input, the DAQiFi app after the release, the lid of a laptop, Chrome on Windows, and a computer that runs Windows without a virtual machine.
+
+## The page with a real board, in Google Chrome on a Mac
+
+On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Google Chrome 159.0.8154.113 on macOS 26.5, with one Nyquist 1 with firmware 3.10.0. The page was commit c2c1ed2, opened as a file from the disk. The rate was 1,000 Hz.
+
+| Step | Result |
+| --- | --- |
+| Connect a board | A person chose the board in the list of Chrome. The page connected. |
+| Record, stop and save | 19,860 samples, 0 missing and 1 discarded at the stop. The CSV has 19,860 rows. |
+| Disconnect | It worked as described. |
+| A wire from `DIO0` to `AI0`, in a second recording | `AI0` showed 4.999 V with `DIO0` at `High`. The CSV has 25,393 samples, 0 missing and 1.0 ms between all of them. |
+
+- **The step with the wire was not the one in the document.** Nothing touched the +5 V pin. A script made `DIO0` an output over WiFi, and switched it low and high five times while the page recorded over USB. This was a test on purpose. Otherwise, [no other program may use the board](#another-program-between-the-check-and-the-start).
+- All 10 edges are in both columns of the CSV: 9 in the same sample, and 1 with one sample between the columns.
+- The recording with the wire used the permission for the port that the person had given before.
+- Not tried: a pulled USB cable, the DAQiFi app after the release, and the lid of a laptop. A pulled cable worked on 2026-12-24 [in Dia](#the-page-with-a-real-board-in-a-browser).
+- The voltage came from the board, so this says nothing about the accuracy.
 
 ## Connecting a board, with the simulated board only
 
@@ -162,7 +194,8 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
 ## Not tested
 
-- A Chromebook, Windows or Linux.
+- A Chromebook. The owner has none, and expects the page to work there if it works in Chrome on other systems. That is an assumption and not a result.
+- Linux with a real board, and a Windows computer without a virtual machine.
 - A browser that a school or a company manages.
 - A wire on a digital line other than `DIO0`.
 - The accuracy of the voltages.
