@@ -41,7 +41,7 @@ Cloudflare can add its own script to a page, for example for statistics. The pol
 These are questions for the owner. The [list of the first tests](try-a-board.md) comes first.
 
 - [x] The code of the page has run with a real board, on 2026-12-24. The [evidence](evidence.md#the-page-with-a-real-board-in-a-browser) has the details.
-- [ ] A Windows computer and a Chromebook have connected a board.
+- [ ] A Windows computer and a Chromebook have connected a board. [The steps](try-a-board.md#windows-and-chromebook) need no address and no Node.js on that computer.
 - [ ] The slices are marked as implemented, and the text on the start page says what was tested.
 - [ ] The owner has read the page for administrators in [For administrators](administrators.md).
 - [ ] The support team knows that the page exists.
@@ -55,6 +55,7 @@ These are questions for the owner. The [list of the first tests](try-a-board.md)
 5. In the Cloudflare dashboard, open the Worker and add the custom domain `live.daqifi.com`. **This step makes the page public.**
 6. Run `npm run check-host -- https://live.daqifi.com/`. Each line must say `PASS`.
 7. Open the address in Chrome, start the demo, and connect a board.
+8. Correct the texts that say that nothing is published: `README.md`, [Intent](intent.md), [For administrators](administrators.md), the start of this page and the comment in `wrangler.jsonc`.
 
 Tag the commit as `v0.1.0`, so that each release has a name.
 
