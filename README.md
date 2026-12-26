@@ -3,7 +3,7 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**The demo works, and the page has recorded from one real board on a Mac.** Nobody has tried a board on Windows or a Chromebook yet. Nothing is published. The page will live at `live.daqifi.com`.
+**The demo works, and the page has recorded from one real board, on a Mac and on Windows in a virtual machine.** Nobody has tried a board on a Chromebook. Nothing is published. The page will live at `live.daqifi.com`.
 
 ## Try the demo
 

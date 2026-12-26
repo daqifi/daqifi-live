@@ -61,6 +61,21 @@ The owner of the board did part 2 of [Try a real board](try-a-board.md) on 2026-
 - The +5 V came from the board itself. Nobody measured it with another instrument, so this says nothing about the accuracy.
 - Not tried: the step with the lid of a laptop.
 
+## The page with a real board, on Windows
+
+On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Edge 159.0.4402.78 on Windows 11 Pro ARM64, version 10.0.26300. Windows ran in a virtual machine on a Mac. The board was one Nyquist 1 with firmware 3.10.0. The page was commit c2c1ed2, opened as a file from the disk.
+
+| Step | Result |
+| --- | --- |
+| Connect a board | The port picker showed `Nyquist (COM5)`. The page connected. |
+| Record at 1,000 Hz, then stop | 27 seconds, with 27,162 samples, 0 missing and 1 discarded at the stop |
+| Save CSV | 27,162 rows. The last time is `27.161`, as on the page. |
+| Take the board away while it records | The recording ended and stayed on the page, with 12,056 samples. The page said that the board was unplugged or restarted, and `0 missing · no count from the board`. |
+| Connect again, and disconnect | Both worked as described. |
+
+- **Nobody pulled the cable.** The virtual machine let go of the board, so the board kept its power.
+- Not tried: a wire on an input, the DAQiFi app after the release, the lid of a laptop, Chrome on Windows, and a computer that runs Windows without a virtual machine.
+
 ## Connecting a board, with the simulated board only
 
 These checks are from 2026-12-23. The tests put a simulated board behind a stand-in for Web Serial. The simulator follows the source of firmware 3.10.0.
@@ -162,7 +177,8 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 
 ## Not tested
 
-- A Chromebook, Windows or Linux.
+- A Chromebook. The owner has none, and expects the page to work there if it works in Chrome on other systems. That is an assumption and not a result.
+- Linux with a real board, and a Windows computer without a virtual machine.
 - A browser that a school or a company manages.
 - A wire on a digital line other than `DIO0`.
 - The accuracy of the voltages.
