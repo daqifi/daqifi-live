@@ -34,9 +34,8 @@ export function* csvParts({ setup, store }: Recording): Generator<string> {
 
 /** The facts of the recording go into the name, because the file itself starts with the columns. */
 export function suggestedName({ setup, startedAt, missing, damaged, incomplete }: Recording): string {
-  const time = startedAt.toLocaleString('sv').replace(/[: ]/g, '-'); // Swedish writes 2026-12-23 14:05:09
   return `${[
-    'daqifi', ...(setup.simulated ? ['simulated'] : []), time, `${setup.requestedHz}Hz`, `fw${setup.firmware}`, `missing${missing}`,
+    'daqifi', ...(setup.simulated ? ['simulated'] : []), startedAt, `${setup.requestedHz}Hz`, `fw${setup.firmware}`, `missing${missing}`,
     ...(damaged > 0 ? [`damaged${damaged}`] : []), ...(incomplete > 0 ? [`incomplete${incomplete}`] : []),
   ].join('-')}.csv`;
 }

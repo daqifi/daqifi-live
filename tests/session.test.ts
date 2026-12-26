@@ -788,7 +788,7 @@ test('session with a simulated board', { concurrency: true }, async (t) => {
     assert.equal(file[0], 'time_s,AI0 (V),AI3 (V),DIO14,DIO15');
     assert.equal(file.length, recording.samples + 1);
     for (const row of file.slice(1)) assert.match(row, /^\d+\.\d{6},[0-4]\.\d{4},[0-4]\.\d{4},1,0$/);
-    assert.match(suggestedName(recording), /^daqifi-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-1000Hz-fw3\.10\.0-missing0\.csv$/);
+    assert.match(suggestedName(recording), /^daqifi-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d[+-]\d{4}-1000Hz-fw3\.10\.0-missing0\.csv$/);
     recording.damaged = 1;
     assert.match(suggestedName(recording), /-missing0-damaged1\.csv$/);
     recording.incomplete = 4;

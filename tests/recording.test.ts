@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { suggestedName } from '../src/data/csv.ts';
 import { SampleStore } from '../src/data/store.ts';
 import type { Sample } from '../src/protocol/frames.ts';
 import { FrameDecoder } from '../src/protocol/frames.ts';
@@ -340,4 +341,28 @@ test('INV-030: missing samples and missing levels leave empty slots', () => {
   assert.deepEqual(empty.filter((i) => max[i] < min[i]), empty.slice(40, 50));
   assert.deepEqual(empty.filter((i) => !digital.lows[i] && !digital.highs[i]), [...empty.slice(40, 50), ...empty.slice(70, 80)]);
   assert.ok(digital.lows.every((lows) => lows === 0), 'a missing level is not low');
+});
+
+test('INV-055: the file name has the local time of the start, with its difference from UTC', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  t.mock.timers.enable({ apis: ['Date'] });
+  for (const [place, utc, name] of [
+    ['America/Denver', '2026-12-24T23:21:34Z', '2026-12-24-16-21-34-0700'],
+    // The clocks go back at 2:00, so the hour from 1:00 comes two times in this night.
+    ['America/Denver', '2026-11-01T07:30:00Z', '2026-11-01-01-30-00-0600'],
+    ['America/Denver', '2026-11-01T08:30:00Z', '2026-11-01-01-30-00-0700'],
+    ['Asia/Kolkata', '2026-12-24T23:21:34Z', '2026-12-25-04-51-34+0530'],
+    ['America/St_Johns', '2026-12-24T23:21:34Z', '2026-12-24-19-51-34-0330'],
+    ['UTC', '2026-12-24T23:21:34Z', '2026-12-24-23-21-34+0000'],
+  ]) {
+    process.env.TZ = place;
+    t.mock.timers.setTime(Date.parse(utc));
+    const recording = new Recording(setup());
+    process.env.TZ = 'America/New_York'; // a laptop can move to another zone before the person saves
+    assert.equal(suggestedName(recording), `daqifi-${name}-1000Hz-fw3.10.0-missing0.csv`, `${place}, ${utc}`);
+  }
 });

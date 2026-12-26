@@ -58,10 +58,10 @@ function record(count: number, sample: (n: number) => { code?: number | null; le
   }
   return made;
 }
-function draw(recording: Recording, span: number, { end = recording.store.latest, scale = 'full' as Scale, frames = 1 } = {}) {
+function draw(recording: Recording, span: number, { end = recording.store.latest, scale = 'full' as Scale, frames = 1, width = WIDTH } = {}) {
   const [plot, axis] = [new Canvas(), new Canvas()];
   const element = (context?: Canvas) => ({
-    clientWidth: WIDTH, clientHeight: HEIGHT, scrollHeight: HEIGHT, scrollTop: 0, style: { setProperty() {} }, getContext: () => context,
+    clientWidth: width, clientHeight: HEIGHT, scrollHeight: HEIGHT, scrollTop: 0, style: { setProperty() {} }, getContext: () => context,
   }) as never;
   const chart: ChartType = new Chart(element(), element(plot), element(axis));
   chart.scale = scale;
@@ -73,7 +73,7 @@ function draw(recording: Recording, span: number, { end = recording.store.latest
   }
   const lines = plot.marks.filter(({ kind, colour }) => kind === 'line' && colour === 'var(--trace)').map(({ points }) => points);
   const boxes = plot.marks.filter(({ kind, colour }) => kind === 'box' && colour === 'var(--trace-fill)').map(({ points }) => points);
-  return { lines, boxes, texts: plot.texts, heights: lines.flat().map(([, y]) => y) };
+  return { lines, boxes, texts: plot.texts, heights: lines.flat().map(([, y]) => y), chart, view: { end, span } };
 }
 const WINDOWS = [1, 2, 5, 10, 30, 60];
 
@@ -83,6 +83,105 @@ test('INV-029: one high sample in a minute reaches the top of the strip, at ever
     const { lines, heights } = draw(recording, span);
     assert.deepEqual([lines.length, Math.min(...heights) < 12, Math.max(...heights) > 95], [1, true, true], `${span} s`);
   }
+});
+
+/** What the page shows when the pointer is `x` pixels from the left. */
+function read(recording: Recording, { chart, view }: ReturnType<typeof draw>, x: number) {
+  const code = recording.at(chart.timeAt(x, view))?.codes[0] ?? null;
+  return { volts: code === null ? null : code * 5 / 4096, range: code === null ? null : chart.rangeAt(0, x, view, code) };
+}
+const highest = (points: [number, number][]) => points.reduce((top, point) => (point[1] < top[1] ? point : top));
+
+test('INV-082: the reading line on a peak has the value of the peak, at every zoom', () => {
+  const recording = record(60_000, (n) => ({ code: n === 59_700 ? 4095 : 2000 + (n % 7) }));
+  for (const span of WINDOWS) {
+    const drawing = draw(recording, span);
+    const [x] = highest(drawing.lines[0]);
+    // A pointer is seldom exactly on a line that is two pixels wide.
+    for (const pointer of [Math.floor(x), Math.ceil(x)]) {
+      const [low, high] = read(recording, drawing, pointer).range!;
+      assert.equal(high, 4095 * 5 / 4096, `${span} s, ${pointer}`);
+      assert.ok(low >= 2000 * 5 / 4096 && low <= 2006 * 5 / 4096, `${span} s: ${low}`);
+    }
+    assert.ok(read(recording, drawing, Math.floor(x) - 3).range![1] < 2.5, `${span} s: the peak is three pixels away`);
+  }
+});
+
+test('INV-082: a peak beside a gap has its value where the strip shows it', () => {
+  // The strip moves the slots beside a gap by one pixel, so that the gap can be seen.
+  for (const peak of [2797, 2801]) {
+    for (const from of [0, 11, 23, 37, 52]) {
+      const recording = record(3000 + from, (n) => (n >= 2798 && n <= 2800 ? null : { code: n === peak ? 4095 : 2048 }));
+      for (const span of [5, 10, 30, 60]) {
+        const drawing = draw(recording, span);
+        const [x] = highest(drawing.lines.flat());
+        // The time of the pointer can be in the gap, where no value is shown. The next pixel is then outside it.
+        const here = read(recording, drawing, Math.round(x));
+        const { range } = here.volts === null ? read(recording, drawing, Math.round(x) + (peak < 2798 ? -1 : 1)) : here;
+        assert.equal(range?.[1], 4095 * 5 / 4096, `${peak} of ${3000 + from}, ${span} s, ${x}`);
+      }
+    }
+  }
+});
+
+test('INV-082: a peak that is exactly one pixel away counts, and one that is two pixels away does not', () => {
+  // At 1 s the strip draws the samples themselves, and at 60 s the slots.
+  for (const [count, span, peaks] of [[3001, 1, [2100, 2300, 2700, 2710, 2990]], [4106, 1, [4095]], [60_001, 60, [2000, 20_000, 41_000, 59_000]]] as const) {
+    for (const peak of peaks) {
+      const recording = record(count, (n) => ({ code: n === peak ? 4095 : 2048 }));
+      const drawing = draw(recording, span);
+      const x = Math.round(highest(drawing.lines[0])[0]);
+      assert.ok(Math.abs(highest(drawing.lines[0])[0] - x) < 1e-6, `the peak is on a whole pixel: ${highest(drawing.lines[0])[0]}`);
+      const seen = [-2, -1, 0, 1, 2].map((away) => read(recording, drawing, x + away).range![1] > 4.9);
+      assert.deepEqual(seen, [false, true, true, true, false], `${peak}, ${span} s, ${x}`);
+    }
+  }
+});
+
+test('INV-082: a peak counts up to one pixel away and no further, for each width, pixel ratio and place in the memory', () => {
+  // The last and the first sample of a block of the store, and others.
+  for (const peak of [4094, 4095, 4096, 4097, 5000, 8191, 8192]) {
+    const recording = record(9000, (n) => ({ code: n === peak ? 4095 : 2048 }));
+    for (const plot of [320, 361, 500, 747, 900, 901, 1000, 1351]) {
+      for (const milliseconds of [1000, 2000, 5000]) {
+        for (let later = 1; later <= 60; later++) {
+          const drawing = draw(recording, milliseconds / 1000, { end: (peak + later) / 1000, width: plot + 14 });
+          // Times are whole milliseconds, so in parts of a pixel (one for each millisecond) each place is a whole number.
+          const place = highest(drawing.lines.flat())[0] * milliseconds;
+          assert.ok(Math.abs(place - Math.round(place)) < 1e-3, String(place));
+          // The pointer has whole pixels of the screen: `parts` of them are `pixels` pixels of the page.
+          for (const [parts, pixels] of [[1, 1], [5, 4], [3, 2], [2, 1], [3, 1]]) {
+            const middle = Math.round(place / milliseconds * parts / pixels);
+            for (let pointer = Math.max(0, middle - 7); pointer <= Math.min(plot * parts / pixels, middle + 7); pointer++) {
+              const { volts, range } = read(recording, drawing, pointer * pixels / parts);
+              if (range === null) continue; // one sample in a pixel, or less
+              // The range always has the nearest sample, also when its slot is drawn a little further away.
+              const expected = volts! > 4.9 || Math.abs(Math.round(place) * parts - pointer * pixels * milliseconds) <= milliseconds * parts;
+              assert.equal(range[1] > 4.9, expected, `${peak}, ${plot} px, ${milliseconds} ms, ${later} ms later, ${pointer} * ${pixels}/${parts}`);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('INV-082: the sample at the reading line is never outside the lowest and the highest value', () => {
+  const recording = record(60_000, (n) => ({ code: (n * 2654435761) % 4096 }));
+  for (const span of WINDOWS) {
+    const drawing = draw(recording, span, { end: 59.4567 });
+    for (let x = 0; x <= 900; x += 0.5) {
+      const { volts, range } = read(recording, drawing, x);
+      const [low, high] = range!;
+      assert.ok(low <= volts! && volts! <= high, `${span} s, ${x}: ${volts} is not from ${low} to ${high}`);
+    }
+  }
+});
+
+test('INV-082: one sample in a pixel has no lowest and highest value', () => {
+  const recording = record(60_000, () => ({ code: 2048 }));
+  assert.equal(read(recording, draw(recording, 0.5), 500).range, null);
+  assert.deepEqual(read(recording, draw(recording, 60), 500).range, [2.5, 2.5]);
 });
 
 test('INV-065: a line that is high for one sample in a minute shows a pulse, at every zoom', () => {
