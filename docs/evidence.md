@@ -78,13 +78,20 @@ On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Edge 159.0.44
 
 ## The page with a real board, in Google Chrome on a Mac
 
-On 2026-12-26, the page also passed in Google Chrome on a Mac, with a real board. A wire connected `DIO0` to `AI0`, and `DIO0` was switched on and off five times.
+On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Google Chrome 159.0.8154.113 on macOS 26.5, with one Nyquist 1 with firmware 3.10.0. The page was commit c2c1ed2, opened as a file from the disk. The rate was 1,000 Hz.
 
-- `AI0` showed 5.00 V and 0.00 V, and `DIO0` showed `High` and `Low`.
-- The recording had 25,393 samples, and none was lost.
-- The report for this page did not give the version of Chrome or how `DIO0` was switched. The page itself never drives an output.
-- Not tried: a pulled USB cable. That worked on 2026-12-24 [in Dia](#the-page-with-a-real-board-in-a-browser).
-- The 5 V came from the board, so this says nothing about the accuracy.
+| Step | Result |
+| --- | --- |
+| Connect a board | A person chose the board in the list of Chrome. The page connected. |
+| Record, stop and save | 19,860 samples, 0 missing and 1 discarded at the stop. The CSV has 19,860 rows. |
+| Disconnect | It worked as described. |
+| A wire from `DIO0` to `AI0`, in a second recording | `AI0` showed 4.999 V with `DIO0` at `High`. The CSV has 25,393 samples, 0 missing and 1.0 ms between all of them. |
+
+- **The step with the wire was not the one in the document.** Nothing touched the +5 V pin. A script made `DIO0` an output over WiFi, and switched it low and high five times while the page recorded over USB. This was a test on purpose. Otherwise, [no other program may use the board](#another-program-between-the-check-and-the-start).
+- All 10 edges are in both columns of the CSV: 9 in the same sample, and 1 with one sample between the columns.
+- The recording with the wire used the permission for the port that the person had given before.
+- Not tried: a pulled USB cable, the DAQiFi app after the release, and the lid of a laptop. A pulled cable worked on 2026-12-24 [in Dia](#the-page-with-a-real-board-in-a-browser).
+- The voltage came from the board, so this says nothing about the accuracy.
 
 ## Connecting a board, with the simulated board only
 
