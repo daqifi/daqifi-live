@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: translation
 swimlane: USB connection → Board
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/24
+shippedVersion: 1
+shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-23
 ratifiedHash: sha256:f2cfe7605ecd8683df844bf661b1beb611926f8df6dba0bff0d74eb73d579cf7

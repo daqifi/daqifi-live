@@ -2,7 +2,10 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Experimenter → Board
-status: ready-to-implement
+status: implemented
+implementedIn: https://github.com/daqifi/daqifi-live/pull/24
+shippedVersion: 1
+shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
 ratifiedOn: 2026-12-23
 ratifiedHash: sha256:7e780e81eff5e8de9bf89f27fc1cc542a5fa0526afaf17e2091ffae9091cbc32

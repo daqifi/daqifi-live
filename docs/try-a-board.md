@@ -65,6 +65,18 @@ On a laptop, try one more thing. Connect, start a recording at 1,000 Hz, close t
 
 The page must never show a line without a cut.
 
+## Windows and Chromebook
+
+The script of part 1 runs only on a Mac or on Linux. Part 2 needs only the page, and the page is one file.
+
+1. On a computer with Node.js 24, run `npm ci` and `npm run build`.
+2. Copy `dist/index.html` to the Windows computer or the Chromebook.
+3. Open the file in Chrome or Edge.
+4. Do the steps of [part 2](#part-2-the-page), but do not run `npm start`. If the computer is a laptop, try the lid too.
+5. Write down the computer, the version of its system, the browser and its version, and the firmware of the board.
+
+This does not test a computer that a school or a company manages. Its browser setting names `https://live.daqifi.com`, so that test has to wait until the page is there.
+
 ## If the board falls silent
 
 The page says `No samples since` and a time, after a few seconds. The samples up to then are safe. Select **Stop**, wait until **Save CSV** is black, and save. Then disconnect and restart the board. The page can name settings that the board did not confirm. The restart brings them back.
