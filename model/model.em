@@ -256,3 +256,34 @@ storyline "Stop when memory is full" after "Record a signal" {
     ui Recording Review @Experimenter
   }
 }
+
+storyline "Show what a sensor measures" after "Record a signal" {
+  slice "Describe Input" {
+    ui Input Picker @Experimenter
+    command Describe Input note "slices/describe-input.md" {
+      input
+      name
+      unit?
+      factor?
+      offset?
+    }
+    event Input Described @Recording {
+      input
+      name
+      unit?
+      factor?
+      offset?
+    }
+  }
+
+  slice "Show Described Signals" {
+    view Described Signals from "Samples Stored", "Input Described" note "slices/show-described-signals.md" {
+      input
+      name
+      volts derived
+      "value in the unit"? derived
+      unit?
+    }
+    ui Strip Chart @Experimenter
+  }
+}
