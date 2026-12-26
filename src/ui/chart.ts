@@ -71,6 +71,8 @@ export class Chart {
   private starts = new Uint8Array(0);
   private moves = new Int8Array(0);
   private digital: DigitalEnvelope = { lows: new Uint16Array(0), highs: new Uint16Array(0) };
+  /** Where the last drawing put the pens, in pixels from the left, and their values. Null when it had none. */
+  private pens: { x: number; codes: readonly (number | null)[] } | null = null;
   /** The range each strip shows now. In "fit" it moves smoothly to the range of its data. */
   private ranges: [number, number][] = [];
 
@@ -139,6 +141,8 @@ export class Chart {
         if (this.min[at] <= this.max[at] && near(column + shift + this.moves[column])) include(this.min[at], this.max[at]);
       }
     }
+    const newest = this.pens !== null && near(this.pens.x) ? this.pens.codes[lane] ?? null : null;
+    if (newest !== null) include(newest, newest);
     const { gain, offset } = recording.setup.analog[lane];
     return [low * gain + offset, high * gain + offset];
   }
@@ -178,11 +182,11 @@ export class Chart {
 
     const from = this.scroller.scrollTop;
     const to = from + this.scroller.clientHeight;
-    const pens = live || store.latest <= view.end;
+    this.pens = live || store.latest <= view.end ? this.placePens(recording, view) : null;
     for (let i = 0; i < setup.analog.length; i++) {
       const top = i * this.analogHeight;
       if (top + this.analogHeight < from || top > to) continue;
-      this.drawAnalog(recording, i, top, view, rate, columns, sparse ? null : shift, pens);
+      this.drawAnalog(recording, i, top, view, rate, columns, sparse ? null : shift);
     }
     const block = this.blockTop;
     if (setup.digital.length > 0 && setup.analog.length > 0) this.rule(Math.round(block) - 0.5, theme.line);
@@ -276,7 +280,7 @@ export class Chart {
 
   /** `shift` is null when the samples themselves are drawn. */
   private drawAnalog(
-    recording: Recording, lane: number, top: number, view: View, rate: number, columns: number, shift: number | null, pen: boolean,
+    recording: Recording, lane: number, top: number, view: View, rate: number, columns: number, shift: number | null,
   ): void {
     const { context, theme, width, analogHeight } = this;
     this.updateRange(recording, lane, columns);
@@ -311,7 +315,7 @@ export class Chart {
       context.strokeText(text, 4, at);
       context.fillText(text, 4, at);
     }
-    if (pen) this.drawPen(recording, lane, view, y);
+    this.drawPen(lane, y);
   }
 
   private traceSamples(store: SampleStore, lane: number, view: View, rate: number, y: (code: number) => number): void {
@@ -387,14 +391,18 @@ export class Chart {
     return labels;
   }
 
-  private drawPen(recording: Recording, lane: number, view: View, y: (code: number) => number): void {
+  private placePens(recording: Recording, view: View): { x: number; codes: readonly (number | null)[] } | null {
     const seconds = Math.min(recording.store.latest, view.end);
-    const code = recording.at(seconds)?.codes[lane];
-    if (code === null || code === undefined) return;
-    const { context, theme, plotWidth } = this;
-    const x = (1 - (view.end - seconds) / view.span) * plotWidth;
+    const newest = recording.at(seconds);
+    return newest && { x: (1 - (view.end - seconds) / view.span) * this.plotWidth, codes: newest.codes };
+  }
+
+  private drawPen(lane: number, y: (code: number) => number): void {
+    const { context, theme, pens } = this;
+    const code = pens?.codes[lane] ?? null;
+    if (pens === null || code === null) return;
     context.beginPath();
-    context.arc(x, y(code), this.analogHeight < 40 ? 2.75 : 4, 0, Math.PI * 2);
+    context.arc(pens.x, y(code), this.analogHeight < 40 ? 2.75 : 4, 0, Math.PI * 2);
     context.fillStyle = theme.trace;
     context.strokeStyle = theme.surface;
     context.lineWidth = 2;

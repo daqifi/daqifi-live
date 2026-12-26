@@ -178,6 +178,22 @@ test('INV-082: the sample at the reading line is never outside the lowest and th
   }
 });
 
+test('INV-082: the dot at the newest sample counts, also when the line does not reach it', () => {
+  // The slot of the last sample is outside the window, so only the dot shows it.
+  const end = record(4096, (n) => ({ code: n === 4095 ? 4095 : 2048 }));
+  // The gap moves the slot of the peak away from the dot.
+  const gap = record(4001, (n) => (n >= 3997 && n <= 3999 ? null : { code: n === 4000 ? 4095 : 2048 }));
+  for (const [recording, span, width] of [[end, 5, 1014], [gap, 1, 334]] as const) {
+    const drawing = draw(recording, span, { width });
+    const pen = drawing.chart.plotWidth;
+    assert.equal(read(recording, drawing, pen - 1).range![1], 4095 * 5 / 4096, `${span} s`);
+    assert.equal(read(recording, drawing, pen - 2).range?.[1] ?? 2.5, 2.5, `${span} s, two pixels away`);
+    // Earlier in the recording, the paper has no pen.
+    const earlier = draw(recording, span, { width, end: recording.store.latest - 0.05 });
+    assert.equal(read(recording, earlier, pen - 1).range?.[1] ?? 2.5, 2.5, `${span} s, without a pen`);
+  }
+});
+
 test('INV-082: one sample in a pixel has no lowest and highest value', () => {
   const recording = record(60_000, () => ({ code: 2048 }));
   assert.equal(read(recording, draw(recording, 0.5), 500).range, null);
