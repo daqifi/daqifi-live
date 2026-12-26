@@ -42,7 +42,8 @@ These are questions for the owner. The [list of the first tests](try-a-board.md)
 
 - [x] The code of the page has run with a real board, on 2026-12-24. The [evidence](evidence.md#the-page-with-a-real-board-in-a-browser) has the details.
 - [ ] A Windows computer and a Chromebook have connected a board. [The steps](try-a-board.md#windows-and-chromebook) need no address and no Node.js on that computer.
-- [ ] The slices are marked as implemented, and the text on the start page says what was tested.
+- [x] The slices are marked as implemented.
+- [ ] The text on the start page says what was tested.
 - [ ] The owner has read the page for administrators in [For administrators](administrators.md).
 - [ ] The support team knows that the page exists.
 
