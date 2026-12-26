@@ -52,6 +52,8 @@ async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, 
   t.after(() => assert.deepEqual(errors, []));
   // A test cannot answer the save dialog of the system. Without it the page downloads the file.
   await page.addInitScript(`delete window.showSaveFilePicker; ${init}`);
+  // Playwright does not report each error of the page in each browser.
+  await page.addInitScript(() => addEventListener('error', ({ message }) => console.error(message)));
   await page.goto(url + query);
   return page;
 }
@@ -102,7 +104,11 @@ const highestRate = (page: Page, text: string | RegExp): Promise<unknown> =>
 
 // In Firefox a page that opens can take the keyboard focus from another one.
 const concurrency = engine === 'firefox' ? 1 : process.env.CI ? 2 : 4;
-test('the page', { concurrency }, async (t) => {
+test('the page', { concurrency }, async (suite) => {
+  // The limit on the command line is for all of them together. One after the other, they take minutes.
+  const t = {
+    test: (name: string, run: (t: TestContext) => Promise<void>, skip: string | false = false) => suite.test(name, { timeout: 90_000, skip }, run),
+  };
   void t.test('INV-001, INV-002, INV-003, INV-004, INV-040, INV-041: the demo needs no board, no Web Serial and no network', async (t) => {
     const page = await open(t, { init: 'delete Navigator.prototype.serial;' });
     const requests: string[] = [];
@@ -231,7 +237,66 @@ test('the page', { concurrency }, async (t) => {
     await page.waitForFunction(() => document.querySelector('#reading')!.textContent !== '');
     await page.dispatchEvent('#plot', 'pointerleave'); // a browser can send it late
     await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
-    assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts, DIO0 (High|Low)\.$/);
+    assert.match(await page.locator('#reading').innerText(), /^\d\.\d{3} seconds\. AI0 \d\.\d{3} volts, .*AI3 \d\.\d{3} volts(, from \d\.\d{3} to \d\.\d{3})?, DIO0 (High|Low)\.$/);
+  });
+
+  void t.test('INV-082: the reading line shows the lowest and the highest volts of its pixel', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 2000);
+    await stop(page);
+    const texts = (): Promise<string[]> => page.locator('#gutter .range').allInnerTexts();
+    assert.deepEqual(await texts(), ['', '', '', '']); // the reading line is not there, and the digital line has none
+    const box = (await page.locator('#plot').boundingBox())!;
+    await page.click('#span label:last-of-type');
+    await page.mouse.move(box.x + box.width - 25, box.y + 40);
+    await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent !== '');
+    const volts = (await page.locator('#gutter output').allInnerTexts()).map(Number);
+    for (const [i, text] of (await texts()).entries()) {
+      const [, low, high] = /^(-?\d\.\d{3}) to (-?\d\.\d{3})$/.exec(text) ?? assert.fail(text);
+      assert.ok(Number(low) <= volts[i] && volts[i] <= Number(high), `${text}: ${volts[i]}`);
+    }
+    // A screen reader gets the same.
+    await page.focus('#plot');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /AI0 \d\.\d{3} volts, from \d\.\d{3} to \d\.\d{3}, AI1/.test(document.querySelector('#reading')!.textContent!));
+    await page.mouse.move(5, 5);
+    await page.locator('#plot').blur();
+    await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent === '');
+  });
+
+  void t.test('INV-082: the lowest and the highest volts fit beside each strip and move nothing', async (t) => {
+    for (const [width, inputs] of [[1366, 4], [1366, 16], [740, 4], [740, 16]]) {
+      const page = await openDemo(t, { viewport: { width, height: 900 } });
+      if (inputs === 16) {
+        await page.click('#run');
+        await page.click('#analog button >> nth=0');
+        await highestRate(page, /Hz/);
+        await page.click('#run');
+        await strips(page, 17);
+      }
+      await recorded(page, 1000);
+      await stop(page);
+      await page.click('#span label:last-of-type');
+      const lanes = () => page.locator('.lane').evaluateAll((all) => all.map((lane) => {
+        const inside = [...lane.children].filter((part) => part.getClientRects().length > 0).map((part) => part.getBoundingClientRect());
+        const { top, bottom, right } = lane.getBoundingClientRect();
+        const apart = inside.every((a, i) => inside.slice(i + 1).every((b) =>
+          a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 1.5 || b.bottom <= a.top + 1.5));
+        const fits = inside.every((part) => part.top >= top - 1.5 && part.bottom <= bottom + 1.5 && part.right <= right);
+        return { apart, fits, value: Math.round(lane.querySelector('output')!.getBoundingClientRect().top) };
+      }));
+      const before = await lanes();
+      await page.locator('#plot').scrollIntoViewIfNeeded();
+      const moved = (await lanes())[0].value - before[0].value;
+      const box = (await page.locator('#plot').boundingBox())!;
+      await page.mouse.move(box.x + box.width - 20, box.y + 40);
+      await page.waitForFunction(() => document.querySelector('#gutter .range')!.textContent !== '');
+      for (const [i, { apart, fits, value }] of (await lanes()).entries()) {
+        const what = `${width} px, AI${i} of ${inputs}`;
+        assert.deepEqual([apart, fits], [true, true], what);
+        if (width > 760) assert.ok(Math.abs(value - moved - before[i].value) <= 1, `${what}: ${before[i].value} to ${value}`);
+      }
+    }
   });
 
   void t.test('INV-030, INV-032: a gap has no values, and a silent board shows no old ones as new', async (t) => {
@@ -254,6 +319,7 @@ test('the page', { concurrency }, async (t) => {
     const box = (await page.locator('#plot').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + 40);
     await noValue();
+    assert.equal(await page.locator('#gutter .range').first().innerText(), '');
     await page.mouse.move(box.x + box.width - 30, box.y + 40);
     await page.waitForFunction(() => /^\d\.\d{3}$/.test(document.querySelector('#gutter output')!.textContent!));
   });
@@ -656,6 +722,33 @@ test('the page', { concurrency }, async (t) => {
     assert.deepEqual([await page.locator('#gutter b').allInnerTexts(), await facts(page)], [names, before]);
   });
 
+  void t.test('INV-046, INV-047: a board that is unplugged after a refused start can be connected again, and the recording stays', async (t) => {
+    const page = await openWithBoard(t);
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await stop(page);
+    const before = await facts(page);
+    await onBoard(page, (port) => {
+      const receive = port.board.receive.bind(port.board);
+      let refused = false;
+      // The last question gets no answer. The board goes at the first command after that.
+      port.board.receive = (data) => {
+        const text = new TextDecoder().decode(data);
+        if (refused) port.unplug();
+        else if (/StreamData\?.*DC\?/.test(text)) refused = true;
+        else receive(data);
+      };
+    });
+    await page.click('#run');
+    await dialog(page);
+    await page.locator('#dialog-answers button').last().click();
+    await page.waitForSelector('#again:visible:enabled');
+    assert.equal(await page.locator('#run').isVisible(), false);
+    assert.match(await note(page), /unplugged.*Connect again/s);
+    assert.deepEqual(await facts(page), before);
+  });
+
   void t.test('a person who uses only the keyboard connects, records, reads values, saves and disconnects', async (t) => {
     const next = await keyToNextControl();
     if (engine !== 'webkit') assert.equal(next, 'Tab');
@@ -804,7 +897,7 @@ test('the page', { concurrency }, async (t) => {
     await assert.rejects(page.frameLocator('iframe').last().locator('#demo').waitFor({ state: 'attached', timeout: 2000 }), /Timeout/);
   });
 
-  void t.test('INV-042: a recording that is discarded leaves the memory', { skip: engine !== 'chrome' && 'only Chrome tells its memory' }, async (t) => {
+  void t.test('INV-042: a recording that is discarded leaves the memory', async (t) => {
     const page = await openDemo(t);
     const devtools = await page.context().newCDPSession(page);
     const kept = async (): Promise<number> => {
@@ -823,7 +916,7 @@ test('the page', { concurrency }, async (t) => {
     await page.click('#leave');
     await page.waitForSelector('#welcome:visible');
     assert.ok(await kept() < 0.3, `${await kept()} MB`);
-  });
+  }, engine !== 'chrome' && 'only Chrome tells its memory');
 
   void t.test('INV-013: without Web Serial, or without a secure address, the start page says what to do', async (t) => {
     const missing = await open(t, { init: 'delete Navigator.prototype.serial;' });

@@ -22,7 +22,7 @@ A recording stops when it has filled 256 MB. To see that in a few seconds, open 
 Use Chrome or Edge on a computer. Plug a Nyquist 1 into USB, open the same address and select **Connect a board**.
 The page looks at the board first. If the board records to its SD card or streams over WiFi, the page asks before it stops that. **Disconnect** puts the inputs and the other settings of the board back. SD logging stays off, the stream target stays on USB, and the board keeps the last rate.
 
-The code has recorded from a real board, and nobody has done it in Chrome yet. [Try a real board](docs/try-a-board.md) has the steps for the first time.
+The page has recorded from [one real board](docs/evidence.md#the-page-with-a-real-board-in-a-browser), in a browser that is built on Chromium. [Try a real board](docs/try-a-board.md) has the steps.
 
 ## Build the page
 

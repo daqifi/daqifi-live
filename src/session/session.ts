@@ -537,12 +537,14 @@ export class Session {
         this.watchStream(this.recording!);
       }
     } catch (error) {
+      if (this.phase === 'starting' && this.reading === 'text') await this.clearErrors().catch(() => {}); // from questions that a running stream refused
       if (this.phase === 'starting') {
-        if (this.reading === 'text') await this.clearErrors().catch(() => {}); // from questions that a running stream refused
         this.phase = 'idle';
         // A line that is not available any more leaves the choice, and the rates change with it.
         if (this.choice.digital & ~availableMask(this.available.digital)) await this.choose(this.choice).catch(() => {});
       }
+      // The board can be unplugged at any time, also during the lines above.
+      if (this.isClosed()) throw new TransportError(this.lostReason ?? LOST);
       throw error;
     } finally {
       this.options.onChange?.();
