@@ -17,7 +17,7 @@ Answer one question: what can I do now to get this board connected?
 
 - INV-012 — Give every refusal its own cause and one next step.
 - INV-013 — Tell a blocked browser setting apart from a missing browser feature. The first needs an administrator. The second needs another browser.
-- INV-083 — On Linux, when the prompt closes without a board, show how to give a Chromium snap access to USB. Say that this access is for all USB devices. Do not call the closed prompt an error.
+- INV-083 — On Linux, when the prompt closes without a board, show how to give a Chromium snap access to USB. Say that this access is for all USB devices. Change only the hint. The session, an unsaved recording and the board stay as they are. Do not call the closed prompt an error.
 
 ## Scenarios
 

@@ -78,6 +78,7 @@ button.primary:hover:enabled, button.run:hover:enabled { background: var(--blue-
 .welcome h2 { font-size: clamp(30px, 4.2vw, 50px); font-weight: 600; line-height: 1.08; letter-spacing: -0.022em; text-wrap: balance; }
 .welcome p { font-size: 18px; color: var(--ink-2); max-width: 30em; }
 .welcome .hint { text-wrap: balance; font-size: 14px; color: var(--ink-3); }
+.hint code { font: 500 13px/1.5 var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .choices button { height: 46px; padding: 0 22px; font-size: 16px; }
 
