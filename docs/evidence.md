@@ -112,6 +112,7 @@ On 2026-12-26, the page ran in Chromium 159 on Ubuntu 24.04 ARM64, in a virtual 
 
 - One time, the page said that a setting of the browser blocks USB devices, although there was no such setting. The page says that when the prompt ends within 200 ms. It happened right after the snap got its access while Chromium was running, and it did not happen again.
 - At the highest rate, `AI0` and `AI3` read 0.012 to 0.016 V lower than at 100 Hz. The cause is not known yet.
+- On 2026-12-27, the help line for Linux (INV-083) worked in the snap of Chromium 159.0.8154.112, with commit 9935402. The list was empty, and the hint named the command after the list was closed. After the command and a full restart of Chromium, the same board connected. A stream of `AI0` at 100 Hz had 382 samples, and none was lost.
 - Not tried: Google Chrome from its own package, and a Linux computer without a virtual machine.
 
 ## Connecting a board, with the simulated board only

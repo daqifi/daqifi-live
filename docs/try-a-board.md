@@ -81,9 +81,12 @@ This does not test a computer that a school or a company manages. Its browser se
 
 Ubuntu installs Chromium as a snap, which has no access to USB at first. The list of the browser then says "No compatible devices found.", also when the board is plugged in.
 
-1. Open a terminal and run `sudo snap connect chromium:raw-usb`.
-2. Close all windows of Chromium and start it again.
-3. Select **Connect a board**.
+1. Open a terminal and run `snap connections chromium`. If the line with `raw-usb` has a slot, Chromium has the access already.
+2. If not, run `sudo snap connect chromium:raw-usb`.
+3. Close all windows of Chromium and start it again.
+4. Select **Connect a board**.
+
+The access is for all USB devices, and not only for the board. If you gave it for this test only, run `sudo snap disconnect chromium:raw-usb` afterwards.
 
 ## If the board falls silent
 

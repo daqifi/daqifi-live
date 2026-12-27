@@ -42,8 +42,9 @@ async function keyToNextControl(): Promise<'Tab' | 'Alt+Tab'> {
 /** The page area of a browser window on a screen of 1366 x 768. */
 const LAPTOP = { width: 1366, height: 657 };
 
-async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, allowed = /^$/ } = {}): Promise<Page> {
-  const context = await browser.newContext({ viewport, acceptDownloads: true });
+async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, allowed = /^$/, system = '' } = {}): Promise<Page> {
+  const userAgent = system ? `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36` : undefined;
+  const context = await browser.newContext({ viewport, userAgent, acceptDownloads: true });
   t.after(() => context.close());
   const page = await context.newPage();
   const errors: string[] = [];
@@ -867,6 +868,51 @@ test('the page', { concurrency }, async (suite) => {
     await page.waitForSelector('#connect:disabled');
     await page.waitForSelector('#connect:enabled');
     assert.deepEqual([await page.locator('#dialog').isVisible(), await page.locator('#toast').isVisible()], [false, false]);
+  });
+
+  void t.test('INV-083: on Linux, a closed prompt changes the hint to the access that Chromium needs, and nothing else', async (t) => {
+    const LINUX = 'X11; Linux x86_64';
+    const HINT = 'No board here? The demo runs a simulated one on this page.';
+    const HELP = 'No board in the list? If Chromium is a snap, run sudo snap connect chromium:raw-usb and start it again. This gives Chromium access to all USB devices.';
+    const hint = (page: Page): Promise<string | null> => page.locator('#hint').textContent();
+    const closePrompt = async (page: Page, button: string): Promise<void> => {
+      await page.click(button);
+      await page.waitForSelector(`${button}:disabled`);
+      await page.waitForSelector(`${button}:enabled`);
+      assert.deepEqual([await page.locator('#dialog').isVisible(), await page.locator('#toast').isVisible()], [false, false]);
+    };
+    for (const [system, after] of [
+      [LINUX, HELP], ['Macintosh; Intel Mac OS X 10_15_7', HINT], ['Windows NT 10.0; Win64; x64', HINT], ['X11; CrOS x86_64 14541.0.0', HINT],
+    ] as const) {
+      const page = await openWithBoard(t, { prompt: 'cancel' }, { system });
+      assert.equal(await hint(page), HINT);
+      await closePrompt(page, '#connect');
+      assert.equal(await hint(page), after, system);
+    }
+
+    const blocked = await openWithBoard(t, { prompt: 'blocked' }, { system: LINUX });
+    await blocked.click('#connect');
+    assert.equal((await dialog(blocked)).title, 'A setting of this browser blocks USB devices');
+    await answer(blocked, 'Close');
+    assert.equal(await hint(blocked), HINT);
+
+    // The prompt that closes can also be the one of Connect again, with a recording that is not saved.
+    const page = await openWithBoard(t, {}, { system: LINUX });
+    await connect(page);
+    await page.click('#run');
+    await recorded(page, 100);
+    await onBoard(page, (port) => port.unplug());
+    await page.waitForSelector('#again:visible');
+    const kept = await samples(page);
+    await page.evaluate(() => {
+      (navigator as unknown as { serial: { requestPort(): Promise<never> } }).serial.requestPort = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        throw new DOMException('No port selected by the user.', 'NotFoundError');
+      };
+    });
+    await closePrompt(page, '#again');
+    assert.deepEqual([await samples(page), (await facts(page)).Saved, await page.locator('#save').isEnabled()], [kept, 'No', true]);
+    assert.equal(await note(page), 'Plug the board in, then select Connect again.');
   });
 
   void t.test('INV-040: the page works behind the headers of the host, and no other page can show it', async (t) => {

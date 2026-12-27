@@ -12,7 +12,7 @@ import { runBackdrop } from './backdrop.ts';
 import { Chart, type Scale } from './chart.ts';
 import { save, SaveError } from './save.ts';
 import {
-  boardText, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
+  boardText, closedPromptHelp, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
 } from './text.ts';
 import { TimeWindow } from './window.ts';
 
@@ -97,6 +97,7 @@ async function connect(): Promise<void> {
   let allowStopOf: Refusal | undefined;
   try {
     const port = await pickPort(serial!);
+    if (port === null) showClosedPromptHelp();
     while (port !== null) {
       connecting = true;
       render();
@@ -126,6 +127,12 @@ async function connect(): Promise<void> {
   } finally {
     connecting = false;
   }
+}
+
+/** The hint is on the start page. After Connect again, it is there when the person comes back to that page. */
+function showClosedPromptHelp(): void {
+  const help = closedPromptHelp(navigator.userAgent);
+  if (help) $('hint').replaceChildren(`${help.text} `, element('code', '', help.command), ` ${help.after}`);
 }
 
 /** Asks before real signals are lost that only this page has. */

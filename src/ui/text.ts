@@ -194,6 +194,19 @@ export function missingSupport({ secure, serial }: { secure: boolean; serial: bo
   return serial ? null : { text: 'To connect a board, open this page in Chrome or Edge on a computer. The demo works in this browser.' };
 }
 
+/**
+ * After a prompt that closed without a board, or null if there is nothing to add. Ubuntu installs Chromium as a snap,
+ * and its prompt stays empty until the person gives it access to USB. The page cannot see why the prompt closed.
+ */
+export function closedPromptHelp(userAgent: string): { text: string; command: string; after: string } | null {
+  if (!userAgent.includes('Linux') || userAgent.includes('Android')) return null; // ChromeOS says CrOS
+  return {
+    text: 'No board in the list? If Chromium is a snap, run',
+    command: 'sudo snap connect chromium:raw-usb',
+    after: 'and start it again. This gives Chromium access to all USB devices.',
+  };
+}
+
 /** Before an unsaved recording is lost. */
 export function discardQuestion({ saved, ended }: Recording, action: string): Question {
   return saved === 'download started' ? {
