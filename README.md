@@ -3,7 +3,7 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**The demo works, and the page has recorded from one real board, on a Mac and on Windows in a virtual machine.** Nobody has tried a board on a Chromebook. Nothing is published. The page will live at `live.daqifi.com`.
+**The demo works, and the page has recorded from one real board, on a Mac, and on Windows and Linux in virtual machines.** Nobody has tried a board on a Chromebook. Nothing is published. The page will live at `live.daqifi.com`.
 
 ## Try the demo
 
@@ -20,6 +20,7 @@ A recording stops when it has filled 256 MB. To see that in a few seconds, open 
 ## Connect a board
 
 Use Chrome or Edge on a computer. Plug a Nyquist 1 into USB, open the same address and select **Connect a board**.
+If Chromium on Ubuntu finds no board, [give it access to USB](docs/try-a-board.md#chromium-on-ubuntu) first.
 The page looks at the board first. If the board records to its SD card or streams over WiFi, the page asks before it stops that. **Disconnect** puts the inputs and the other settings of the board back. SD logging stays off, the stream target stays on USB, and the board keeps the last rate.
 
 The page has recorded from [one real board](docs/evidence.md#the-page-with-a-real-board-in-a-browser), in a browser that is built on Chromium. [Try a real board](docs/try-a-board.md) has the steps.
