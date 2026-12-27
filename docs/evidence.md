@@ -86,7 +86,7 @@ On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Google Chrome
 | Record, stop and save | 19,860 samples, 0 missing and 1 discarded at the stop. The CSV has 19,860 rows. |
 | Disconnect | It worked as described. |
 | Pull the cable after 1:58:56 of another recording | The recording ended and stayed on the page, with 7,136,041 samples. The page said that the board was unplugged or restarted, and `0 missing · no count from the board`. |
-| Connect again | A person had to choose the board in the list again, because Chrome forgets the permission when the cable comes out. The old recording was still there, with the same inputs. It was saved as a CSV file of 156 MB. |
+| Connect again | A person had to choose the board in the list again in this run. The old recording was still there, with the same inputs. It was saved as a CSV file of 156 MB. |
 | A wire from `DIO0` to `AI0`, in a recording of its own | `AI0` showed 4.999 V with `DIO0` at `High`. The CSV has 25,393 samples, 0 missing and 1.0 ms between all of them. |
 
 - **The step with the wire was not the one in the document.** Nothing touched the +5 V pin. A script made `DIO0` an output over WiFi, and switched it low and high five times while the page recorded over USB. This was a test on purpose. Otherwise, [no other program may use the board](#another-program-between-the-check-and-the-start).
@@ -95,6 +95,24 @@ On 2026-12-26, part 2 of [Try a real board](try-a-board.md) ran in Google Chrome
 - The board ran on its battery after the cable came out, and it went on streaming.
 - Not tried: the DAQiFi app after the release, and the lid of a laptop.
 - The voltage came from the board, so this says nothing about the accuracy.
+
+## The page with a real board, on Linux
+
+On 2026-12-26, the page ran in Chromium 159 on Ubuntu 24.04 ARM64, in a virtual machine. The board was one Nyquist 1 with firmware 3.10.0. The page was commit c2c1ed2.
+
+**At first, Chromium did not find the board.** Ubuntu installs Chromium as a snap, and a snap has no access to USB. The list of the browser said "No compatible devices found." with the board plugged in. The page gave no hint after that. It worked after `sudo snap connect chromium:raw-usb` and a restart of Chromium.
+
+| Step | Result |
+| --- | --- |
+| Record `AI0`, `AI3` and `DIO0` at 100 Hz | 17 seconds, with 1,701 samples and none lost. The CSV has the same number of rows. |
+| Record at the highest rate, 11,282 Hz requested | 2:10, with 1,469,469 samples and none lost. Measured: 11,278.2 Hz. |
+| Leave a recording that is not saved | The page asked first. |
+| Disconnect | It worked as described. |
+| Take the board away while it records | The 1,199 samples stayed on the page. The virtual machine let go of the board, and nobody pulled the cable. |
+
+- One time, the page said that a setting of the browser blocks USB devices, although there was no such setting. The page says that when the prompt ends within 200 ms. It happened right after the snap got its access while Chromium was running, and it did not happen again.
+- At the highest rate, `AI0` and `AI3` read 0.012 to 0.016 V lower than at 100 Hz. The cause is not known yet.
+- Not tried: Google Chrome from its own package, and a Linux computer without a virtual machine.
 
 ## Connecting a board, with the simulated board only
 
@@ -198,7 +216,7 @@ One Nyquist 1 with firmware 3.10.0, Chrome on an Apple silicon Mac.
 ## Not tested
 
 - A Chromebook. The owner has none, and expects the page to work there if it works in Chrome on other systems. That is an assumption and not a result.
-- Linux with a real board, and a Windows computer without a virtual machine.
+- A Linux or Windows computer without a virtual machine.
 - A browser that a school or a company manages.
 - A wire on a digital line other than `DIO0`.
 - The accuracy of the voltages.

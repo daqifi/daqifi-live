@@ -77,6 +77,14 @@ The script of part 1 runs only on a Mac or on Linux. Part 2 needs only the page,
 
 This does not test a computer that a school or a company manages. Its browser setting names `https://live.daqifi.com`, so that test has to wait until the page is there.
 
+## Chromium on Ubuntu
+
+Ubuntu installs Chromium as a snap, which has no access to USB at first. The list of the browser then says "No compatible devices found.", also when the board is plugged in.
+
+1. Open a terminal and run `sudo snap connect chromium:raw-usb`.
+2. Close all windows of Chromium and start it again.
+3. Select **Connect a board**.
+
 ## If the board falls silent
 
 The page says `No samples since` and a time, after a few seconds. The samples up to then are safe. Select **Stop**, wait until **Save CSV** is black, and save. Then disconnect and restart the board. The page can name settings that the board did not confirm. The restart brings them back.

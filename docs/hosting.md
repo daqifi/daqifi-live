@@ -41,7 +41,7 @@ Cloudflare can add its own script to a page, for example for statistics. The pol
 These are questions for the owner. The [list of the first tests](try-a-board.md) comes first.
 
 - [x] The code of the page has run with a real board, on 2026-12-24. The [evidence](evidence.md#the-page-with-a-real-board-in-a-browser) has the details.
-- [x] Google Chrome on a Mac and Edge on Windows, in a virtual machine, have connected a board. The [evidence](evidence.md#the-page-with-a-real-board-on-windows) has the details. Linux is not tested with a board. A Chromebook is not tested. The owner decided on 2026-12-26 not to wait for one.
+- [x] Google Chrome on a Mac and Edge on Windows, in a virtual machine, have connected a board. The [evidence](evidence.md#the-page-with-a-real-board-on-windows) has the details. Chromium on Linux [has too](evidence.md#the-page-with-a-real-board-on-linux). A Chromebook is not tested. The owner decided on 2026-12-26 not to wait for one.
 - [x] The slices are marked as implemented.
 - [ ] The text on the start page says what was tested.
 - [ ] The owner has read the page for administrators in [For administrators](administrators.md).
