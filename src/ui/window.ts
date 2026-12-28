@@ -27,6 +27,7 @@ export class TimeWindow {
 
   reset(): void {
     this.view.end = 0;
+    this.reading = null;
     this.follow();
   }
 

@@ -539,7 +539,7 @@ test('the page', { concurrency }, async (suite) => {
   });
 
   void t.test('INV-084: a phone shows the strips or the inputs, and the buttons stay in view', async (t) => {
-    for (const [width, height] of [[360, 780], [393, 659], [320, 568], [734, 343], [844, 340]]) {
+    for (const [width, height] of [[360, 780], [393, 659], [320, 568], [734, 343], [844, 340], [748, 241]]) { // the last one is a Galaxy A16 on its side
       const page = await openDemo(t, { viewport: { width, height }, touch: true });
       const what = `${width} x ${height}`;
       /** The controls that a person cannot reach without scrolling, or that lie on each other. */
@@ -597,6 +597,34 @@ test('the page', { concurrency }, async (suite) => {
     await page.waitForFunction(() => / seconds\. AI0 /.test(document.querySelector('#reading')!.textContent!));
     await page.touchscreen.tap(box.x + box.width - 45, box.y + 200);
     await range(/^$/);
+    await page.waitForFunction(() => document.querySelector('#reading')!.textContent === '');
+  });
+
+  void t.test('INV-084: the way back to live and a message cover no control and no signal', async (t) => {
+    for (const viewport of [{ width: 384, height: 636 }, { width: 748, height: 241 }]) {
+      const page = await openDemo(t, { viewport, touch: true });
+      await page.click('#span label:first-of-type'); // a window of one second, so that there is something to go back to
+      await recorded(page, 2500);
+      const box = (await page.locator('#plot').boundingBox())!;
+      await page.mouse.move(box.x + 40, box.y + 40);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 120, box.y + 40, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForSelector('#live:visible');
+      const live = (await page.locator('#live').boundingBox())!;
+      const strips = (await page.locator('#strips').boundingBox())!;
+      assert.ok(live.y >= strips.y + strips.height - 1, JSON.stringify([live, strips]));
+      await page.tap('#live');
+      await page.waitForSelector('#live', { state: 'hidden' });
+      await stop(page);
+      await Promise.all([page.waitForEvent('download'), page.tap('#save')]);
+      const toast = (await page.locator('#toast:visible').boundingBox())!;
+      const controls = (await page.locator('#save').boundingBox())!;
+      assert.ok(toast.y >= controls.y + controls.height && toast.x >= 0 && toast.x + toast.width <= viewport.width, JSON.stringify(toast));
+      await page.tap('#leave');
+      await page.waitForSelector('#welcome:visible');
+      assert.equal(await page.isVisible('#toast'), false);
+    }
   });
 
   void t.test('INV-086: Android gets the demo first, and says where a board works', async (t) => {

@@ -35,7 +35,7 @@ The experimenter picks the analog inputs and digital lines to record. The board 
 | The demo opens on a phone | The person looks at the page | Show every strip, the losses and the button to stop without scrolling. Say how many inputs are recorded. |
 | The strips are on a phone | The person selects **Inputs** | Show the inputs in place of the strips, with a target of at least 40 pixels for each one. A recording that runs goes on. |
 | A phone shows the inputs | The person starts a recording | Show the strips again. |
-| The phone is on its side | The strips are shown | Put the controls next to the strips, so that the strips keep the height. |
+| The phone is on its side | The strips are shown | Put the controls next to the strips, so that the strips keep the height. Show the five inputs of the demo and the controls without scrolling in a page of 748 x 241 pixels. |
 | A chosen rate is above the new limit | The person adds inputs | Lower the rate to the new limit and show it. |
 
 ## Rate contract

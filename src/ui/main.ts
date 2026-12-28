@@ -153,6 +153,7 @@ async function leave(): Promise<void> {
   const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
   session = shown = null;
+  $('toast').hidden = true; // it was about the recording that is gone
   choosing = false;
   chart.clear();
   render();
@@ -380,6 +381,7 @@ function show(recording: Recording): void {
   const lines = element('div', 'lines');
   lines.append(...digital.map(({ name, label }) => lane('line', name, label)));
   $('gutter').replaceChildren(...analog.map(({ name, label }) => lane('lane', name, label)), ...(digital.length > 0 ? [lines] : []));
+  $('reading').textContent = '';
   chart.show(recording);
   time.reset();
 }
@@ -442,7 +444,7 @@ let readTimer = 0;
 function readAloud(): void {
   clearTimeout(readTimer);
   readTimer = window.setTimeout(() => {
-    if (!shown || shown.samples === 0 || time.reading === null) return;
+    if (!shown || shown.samples === 0 || time.reading === null) return setText($('reading'), '');
     const { seconds, values, ranges } = valuesAt(shown, chart.timeAt(time.reading, time.view));
     const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
     const units = shown.setup.analog.length;
