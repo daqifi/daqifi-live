@@ -27,7 +27,7 @@ jobs:
 
   page:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45 # The first run without stored packages can take long.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,8 +41,22 @@ jobs:
       - run: npm test
       - name: Test the page in Chrome
         run: npm run test:browser
+      # Firefox and WebKit need 140 MB of Ubuntu packages. On a slow day the mirror took longer than the whole job may take.
+      - name: Keep the Ubuntu packages between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-packages
+          key: apt-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: apt-${{ runner.os }}-
+      - name: Install Firefox and WebKit
+        run: |
+          mkdir -p ~/apt-packages/partial
+          echo "Dir::Cache::archives \"$HOME/apt-packages\";" | sudo tee /etc/apt/apt.conf.d/99-packages
+          npx playwright-core install --with-deps firefox webkit
+          # apt writes as root, and the cache is saved without root.
+          sudo rm -rf ~/apt-packages/partial ~/apt-packages/lock
+          sudo chown -R "$USER" ~/apt-packages
       - name: Test the page in Firefox and in WebKit, the engine of Safari
         run: |
-          npx playwright-core install --with-deps firefox webkit
           BROWSER=firefox npm run test:browser
           BROWSER=webkit npm run test:browser
