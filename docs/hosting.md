@@ -25,7 +25,7 @@ The build writes them to `dist/_headers`. `npm start` sends the same ones, so th
 
 | Header | Reason |
 | --- | --- |
-| `Content-Security-Policy` | The browser runs only our script and sends nothing. The page has the same policy in itself. Only the header can stop other websites from showing the page in a frame. |
+| `Content-Security-Policy` | The browser runs only our script and the one that counts visits. It sends data only to the counter of Cloudflare. The page has the same policy in itself. Only the header can stop other websites from showing the page in a frame. |
 | `Permissions-Policy: serial=(self)` | Only this address can ask for a board. |
 | `Referrer-Policy: no-referrer` | A link to `daqifi.com` does not say where the visitor came from. |
 | `Cache-Control` with `no-transform` | Cloudflare adds no script of its own to the page. See below. The other parts let the browser ask for a new version at each visit. |
@@ -33,11 +33,25 @@ The build writes them to `dist/_headers`. `npm start` sends the same ones, so th
 
 ## What the host can see
 
-Cloudflare sees the internet address and the browser of each visitor, as each web host does. It never sees a sample, a serial number or a file, because the page sends nothing (INV-040).
+Cloudflare sees the internet address and the browser of each visitor, as each web host does. It never sees a sample, a serial number or a file, because the page does not send them (INV-040).
+
+### The count of visits
+
+The public page loads the script of [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/). A copy on a computer or on `localhost` does not. The count is in the Cloudflare dashboard, under **Web Analytics**, in the site `daqifi.com`. Filter it by the host `live.daqifi.com`.
+
+`src/ui/visits.ts` has the number of that site. It is the number that Cloudflare itself put in the page at the first release. If the site is deleted and made again in the dashboard, the number changes, and the page needs the new one. It is not a secret.
+
+The policy allows this script and its counter by their full addresses. The script runs in the page, so it could read what the page shows, and we trust Cloudflare not to. We trust Cloudflare in the same way as the host, because it sends the whole page.
+
+On 2026-12-28 the real script, version 2026.10.1, ran in the page in Chromium, with a counter that we simulated. It sent the address without the part after `?`, times, the sizes of the page and of the memory, the browser, and the names of parts of the page, such as `#demo`. It set no cookie and stored nothing. Cloudflare can change the script at any time.
+
+To stop the count, take the script out of `src/ui/visits.ts` and `build.mjs`.
+
+### Scripts that Cloudflare adds
 
 Cloudflare can add its own scripts to a page. In the first release it added two: one looks for bots, and one is for Web Analytics. The policy of the page blocked both, so they did not run and sent nothing. The rest of the page was the one that was built, byte for byte.
 
-The header `Cache-Control: no-transform` tells Cloudflare to add nothing, for the [bot script](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) and for [Web Analytics](https://developers.cloudflare.com/web-analytics/faq/). The documentation of Cloudflare says so, and the first release with this header has to show it. It counts for this address only, so the settings of the rest of `daqifi.com` stay as they are. Cloudflare then also [does not compress](https://developers.cloudflare.com/speed/optimization/content/compression/) the page: a visit loads about 180 KB, and not 100 KB. `npm run check-host` finds a page that was changed on its way.
+The page now has the script that counts, so a second one would count each visit twice. The header `Cache-Control: no-transform` tells Cloudflare to add nothing, for the [bot script](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) and for [Web Analytics](https://developers.cloudflare.com/web-analytics/faq/). The documentation of Cloudflare says so, and the first release with this header has to show it. It counts for this address only, so the settings of the rest of `daqifi.com` stay as they are. Cloudflare then also [does not compress](https://developers.cloudflare.com/speed/optimization/content/compression/) the page: a visit loads about 180 KB, and not 100 KB. `npm run check-host` finds a page that was changed on its way.
 
 ## Before the first release
 

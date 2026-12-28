@@ -1,5 +1,5 @@
 // Builds dist/index.html: one file with the script, the style, the fonts and the simulated board in it.
-// Its policy lets the browser load and send nothing else, so no recording can leave the computer.
+// Its policy lets the browser load and send nothing else, except to count visits on the public page (src/ui/visits.ts).
 // _headers and licenses.txt are for the host. The page does not need them.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -23,7 +23,7 @@ const style = text(page, '.css');
 const script = text(page, '.js').replaceAll('</script', '<\\/script');
 const hash = (source) => `'sha256-${createHash('sha256').update(source).digest('base64')}'`;
 const policy = [
-  "default-src 'none'", `script-src ${hash(script)}`, `style-src ${hash(style)}`, 'worker-src blob:', 'font-src data:', 'img-src data:',
+  "default-src 'none'", `script-src ${hash(script)} https://static.cloudflareinsights.com/beacon.min.js`, `style-src ${hash(style)}`, 'connect-src https://cloudflareinsights.com/cdn-cgi/rum', 'worker-src blob:', 'font-src data:', 'img-src data:',
   "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 const html = (await readFile('src/ui/index.html', 'utf8'))
@@ -36,7 +36,7 @@ await writeFile('dist/index.html', html);
 await writeFile('dist/_headers', `${[
   '/*', `Content-Security-Policy: ${policy}; frame-ancestors 'none'`, 'Permissions-Policy: serial=(self)', 'Referrer-Policy: no-referrer',
   'X-Content-Type-Options: nosniff', 'Cross-Origin-Opener-Policy: same-origin',
-  // Without no-transform, Cloudflare adds its own scripts to the page. The policy blocks them, but they do not belong here.
+  // Without no-transform, Cloudflare adds its own scripts to the page. It would count each visit twice.
   'Cache-Control: public, max-age=0, must-revalidate, no-transform',
 ].join('\n  ')}\n`);
 const license = async (name, path) => `${name}\n\n${(await readFile(path, 'utf8')).trim()}\n`;

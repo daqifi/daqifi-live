@@ -8,7 +8,7 @@ A web page can remove both steps. The person opens an address, chooses the board
 ## Scope
 
 Start with the analog inputs and digital lines of the Nyquist 1 over USB, in Chrome and Edge on a computer. Offer the demo in every current browser.
-Record in the memory of the page and save as CSV. Serve static files over HTTPS. Use no account, no server for data and no tracking of recordings.
+Record in the memory of the page and save as CSV. Serve static files over HTTPS. Use no account, no server for data and no tracking of recordings. Count the visits to the public page, as the owner decided on 2026-12-28.
 
 Keep the page small. Use the DAQiFi app for WiFi, SD cards, outputs, calibration and firmware updates.
 
