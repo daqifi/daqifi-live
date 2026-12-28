@@ -42,9 +42,9 @@ async function keyToNextControl(): Promise<'Tab' | 'Alt+Tab'> {
 /** The page area of a browser window on a screen of 1366 x 768. */
 const LAPTOP = { width: 1366, height: 657 };
 
-async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, allowed = /^$/, system = '' } = {}): Promise<Page> {
+async function open(t: TestContext, { init = '', query = '', viewport = LAPTOP, allowed = /^$/, system = '', touch = false } = {}): Promise<Page> {
   const userAgent = system ? `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36` : undefined;
-  const context = await browser.newContext({ viewport, userAgent, acceptDownloads: true });
+  const context = await browser.newContext({ viewport, userAgent, hasTouch: touch, acceptDownloads: true });
   t.after(() => context.close());
   const page = await context.newPage();
   const errors: string[] = [];
@@ -270,6 +270,7 @@ test('the page', { concurrency }, async (suite) => {
       const page = await openDemo(t, { viewport: { width, height: 900 } });
       if (inputs === 16) {
         await page.click('#run');
+        if (width <= 760) await page.click('#inputs');
         await page.click('#analog button >> nth=0');
         await highestRate(page, /Hz/);
         await page.click('#run');
@@ -509,6 +510,76 @@ test('the page', { concurrency }, async (suite) => {
         .filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([other]) => `${name} on ${other}`));
     });
     assert.deepEqual(onTop, []);
+  });
+
+  void t.test('INV-084: a phone shows the strips or the inputs, and the buttons stay in view', async (t) => {
+    for (const [width, height] of [[360, 780], [393, 659], [320, 568], [734, 343], [844, 340]]) {
+      const page = await openDemo(t, { viewport: { width, height }, touch: true });
+      const what = `${width} x ${height}`;
+      /** The controls that a person cannot reach without scrolling, or that lie on each other. */
+      const hidden = (): Promise<string[]> => page.evaluate(() => {
+        const parts = [...document.querySelectorAll('.stage, #facts, #run, #rate, #inputs, #save, #leave, #simulated, .segments label')]
+          .filter((one) => one.getClientRects().length > 0).map((one) => [one.id || one.textContent || one.className, one.getBoundingClientRect()] as const);
+        return [
+          ...parts.filter(([, box]) => box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight).map(([name]) => `${name} is outside`),
+          ...parts.flatMap(([name, a], i) => parts.slice(i + 1)
+            .filter(([, b]) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5).map(([other]) => `${name} on ${other}`)),
+        ];
+      });
+      const lastStrip = (): Promise<boolean> => page.evaluate(() =>
+        document.querySelector('.line')!.getBoundingClientRect().bottom <= document.querySelector('#strips')!.getBoundingClientRect().bottom + 1);
+      await recorded(page, 300);
+      assert.deepEqual([await hidden(), await lastStrip(), await page.isVisible('#terminals')], [[], true, false], what);
+      assert.equal(await page.innerText('#inputs'), 'Inputs (5)');
+      await page.tap('#inputs');
+      assert.deepEqual([await hidden(), await page.isVisible('#plot'), await page.getAttribute('#inputs', 'aria-expanded')], [[], false, 'true'], what);
+      const before = await samples(page);
+      await recorded(page, before + 300); // it goes on behind the inputs
+      await page.tap('#run');
+      await page.waitForSelector('#save:enabled');
+      const smallest = await page.locator('.pin').evaluateAll((pins) => Math.min(...pins.map((pin) => pin.getBoundingClientRect().height)));
+      assert.ok(smallest >= 40, `${what}: ${smallest}`);
+      await page.tap('#digital .pin >> nth=15');
+      await page.waitForFunction(() => document.querySelector('#inputs')!.textContent === 'Show signals');
+      await highestRate(page, /Hz/);
+      await page.tap('#run');
+      await strips(page, 6);
+      assert.deepEqual([await page.isVisible('#plot'), await page.isVisible('#terminals')], [true, false], what);
+    }
+  });
+
+  void t.test('INV-084: a phone that lost its board has room for the button to connect again', async (t) => {
+    const page = await openWithBoard(t, {}, { viewport: { width: 320, height: 568 }, touch: true });
+    await connect(page);
+    await page.tap('#run');
+    await recorded(page, 100);
+    await onBoard(page, (port) => port.unplug());
+    await page.waitForSelector('#again:visible');
+    const [again, inputs] = [(await page.locator('#again').boundingBox())!, (await page.locator('#inputs').boundingBox())!];
+    assert.ok(again.x >= 0 && again.x + again.width <= inputs.x && inputs.y + inputs.height <= 568, JSON.stringify([again, inputs]));
+    assert.equal(await page.isVisible('#rate'), false);
+  });
+
+  void t.test('INV-085: a tap puts the reading line there, a second one removes it', async (t) => {
+    const page = await openDemo(t, { viewport: { width: 360, height: 780 }, touch: true });
+    await recorded(page, 1500);
+    await stop(page);
+    const box = (await page.locator('#plot').boundingBox())!;
+    const range = (text: RegExp): Promise<unknown> => page.locator('#gutter .range').first().filter({ hasText: text }).waitFor({ state: 'attached' });
+    await page.touchscreen.tap(box.x + box.width - 40, box.y + 60);
+    await range(/^\d\.\d{3} to \d\.\d{3}$/);
+    await page.waitForFunction(() => / seconds\. AI0 /.test(document.querySelector('#reading')!.textContent!));
+    await page.touchscreen.tap(box.x + box.width - 45, box.y + 200);
+    await range(/^$/);
+  });
+
+  void t.test('INV-086: Android gets the demo first, and says where a board works', async (t) => {
+    const page = await openWithBoard(t, {}, { system: 'Linux; Android 10; K', viewport: { width: 360, height: 740 } });
+    assert.deepEqual(await page.locator('.choices button').allInnerTexts(), ['Start the demo', 'Connect a board']);
+    assert.match(await page.innerText('#hint'), /^Most Android phones do not show USB boards to the browser\./);
+    assert.equal(await page.locator('.primary:visible').innerText(), 'Start the demo');
+    await connect(page); // a phone that has the board in its list can use it
+    assert.equal(await page.isVisible('#terminals'), true);
   });
 
   void t.test('the high-contrast colours of the system still show the trace and what is chosen', async (t) => {

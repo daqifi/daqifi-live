@@ -2,17 +2,11 @@
 schemaVersion: 1
 pattern: state-view
 swimlane: Experimenter → Recording
-status: implemented
+status: draft
 implementedIn: https://github.com/daqifi/daqifi-live/pull/25
 shippedVersion: 1
 shippedOn: 2026-12-26
-ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-24
-ratifiedHash: sha256:872bd0dfc67235f58ec61754c340c68a6ef08c7512ef20e7861e714b24029d69
-ratifiedSections: (preamble)=622c4eb7ff407821; Drawing contract=402cd7d44514784f; Invariants=ffda6c85ab536c59; Open Questions=4071d6af68ea2684; Scenarios=24f3060603063ef8
-reviewedBy: Tyler Kron
-reviewedOn: 2026-12-24
-version: 1
+version: 2
 ---
 
 # Show live signals
@@ -26,6 +20,7 @@ Answer one question: what does the signal look like now, and what did it look li
 - INV-065 — Show each digital line as high or low. Show every change in the window, at every zoom.
 - INV-030 — Show missing samples as a gap in the line, at every zoom.
 - INV-082 — At the reading line, show the volts of the nearest sample. If a pixel covers more than one sample, also show the lowest and highest volts that the strip shows within one pixel of the line.
+- INV-085 — On a touch screen, put the reading line where the person taps. A second tap on the line removes it. A drag still moves the window.
 - INV-031 — Draw at 60 frames per second with 16 analog inputs and 16 digital lines on the slowest supported computer.
 
 ## Scenarios
@@ -40,6 +35,7 @@ Answer one question: what does the signal look like now, and what did it look li
 | A reading of `AI0` is missing at the reading line | The person looks at the values | Show no value, and no lowest and highest volts. |
 | A digital value is missing | The person looks at that time | Show a gap, and not a low level. |
 | A recording runs | The person drags the strip back | Hold that moment on the screen and keep recording. Offer a way back to live. |
+| A recording is on a phone | The person taps a strip | Show the time and the values there, as INV-082 says, until the person removes the line or drags the strip. |
 | A person uses only the keyboard | They move the reading line | Show the time and the value of each input, with the lowest and highest volts of INV-082. A screen reader says the same. |
 | The screen is 1366 x 768 | 16 analog inputs are shown | Show every strip and its value without scrolling. |
 | The screen is 1366 x 768 | 16 analog inputs and 16 digital lines are shown | Keep the digital lines together in one block. The strips may scroll. |
