@@ -256,7 +256,7 @@ test('INV-025: bytes that look like a sample with a wrong time never move the re
 });
 
 test('INV-025, INV-056: a wrong stamp in the second sample costs a few samples, and not two of every three', () => {
-  for (const wrong of [-200, -50, -3, 3, 50, 200]) {
+  for (const wrong of [-200, -50, -9, -3, 3, 29, 50, 200]) {
     const recording = new Recording(setup());
     const stamp = (n: number): number => 1 + n * (HZ / 1000) + (n === 1 ? wrong : 0);
     feed(recording, ...Array.from({ length: 300 }, (_, n) => encodeSample(new Writer(), stamp(n), [n], 0, 1, 1, 0)));

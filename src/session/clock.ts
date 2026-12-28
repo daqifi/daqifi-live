@@ -72,9 +72,17 @@ export class SampleClock {
    * Whether a stamp fits the raster of the ones before. Damaged bytes can look like a sample with a wrong
    * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved, or
    * the clock of the computer is wrong. If they keep a pace of their own, the period came from a damaged stamp.
+   * That is asked first: with a wrong period, a number of wraps that fits is chance.
    */
   accepts(ticks: number, now: number): boolean {
     if (!this.started) return true;
+    const pace = (ticks - this.suspect) >>> 0;
+    if (this.suspects === 2 && this.exact && this.period !== 0 && pace !== this.period && pace === this.pace && Math.abs(pace - this.requested) < 0.5 * this.requested) {
+      this.suspects = 0;
+      this.clockIsWrong = false;
+      this.period = pace;
+      return true;
+    }
     this.clockIsWrong = this.suspects === 2;
     const step = this.step(this.stampOf(ticks), now);
     const period = this.period || this.requested;
@@ -85,10 +93,8 @@ export class SampleClock {
       this.suspects = 0;
       return true;
     }
-    const pace = (ticks - this.suspect) >>> 0;
     if (++this.suspects === 3) {
       this.suspects = 0;
-      if (this.exact && this.period !== 0 && pace === this.pace && Math.abs(pace - this.requested) < 0.5 * this.requested) this.period = pace;
       return true;
     }
     this.suspect = ticks;
