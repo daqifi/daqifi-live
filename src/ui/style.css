@@ -280,7 +280,8 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
     padding-bottom: 2px;
   }
   #again { grid-area: run; padding: 0; font-size: 13px; }
-  .segments span { line-height: calc(var(--control) - 6px); }
+  .segments { padding: 1px; }
+  .segments span { line-height: calc(var(--control) - 2px); }
   .footer, .facts dd, .note { font-size: 12px; line-height: 16px; }
   .terminals { display: grid; grid-template: auto / repeat(2, minmax(0, 1fr)); gap: 0 6px; align-content: start; }
   .bank { grid-template-rows: var(--control) auto; }

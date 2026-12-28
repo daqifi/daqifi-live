@@ -225,6 +225,8 @@ export class Chart {
     this.scroller.style.setProperty('--analog-height', `${this.analogHeight}px`);
     this.scroller.style.setProperty('--digital-height', `${this.digitalHeight}px`);
     this.scroller.style.setProperty('--strips-height', `${height}px`);
+    // A height between two pixels would else show a scroll bar with nothing to scroll.
+    this.scroller.style.overflowY = height > room ? 'auto' : 'hidden';
 
     this.width = this.plot.clientWidth;
     this.height = height;
