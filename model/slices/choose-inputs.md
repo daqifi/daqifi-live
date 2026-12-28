@@ -2,10 +2,16 @@
 schemaVersion: 1
 pattern: state-change
 swimlane: Experimenter → Board
-status: draft
-implementedIn: https://github.com/daqifi/daqifi-live/pull/24
-shippedVersion: 1
-shippedOn: 2026-12-25
+status: implemented
+ratifiedBy: Tyler Kron
+ratifiedOn: 2026-12-28
+ratifiedHash: sha256:f26dd01d721e7339fc5b34fa48b794c699fb7a73c571d741f6b8fa4ebe9b0271
+ratifiedSections: (preamble)=e1f4c56778aaf45a; Digital port contract=0d5b6801e8346916; Invariants=9951e8cfab30a201; Rate contract=2bd89022914c847e; Scenarios=a1137800403a55f8; What the bench test taught=ef2bb4f1810aca1d
+reviewedBy: Tyler Kron
+reviewedOn: 2026-12-28
+implementedIn: https://github.com/daqifi/daqifi-live/pull/36
+shippedVersion: 2
+shippedOn: 2026-12-28
 version: 2
 ---
 
