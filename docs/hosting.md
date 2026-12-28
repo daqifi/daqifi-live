@@ -1,6 +1,6 @@
 # Host the page
 
-**Status: online since 2026-12-28.** The owner deployed commit 0daf451 to Cloudflare Workers, at `https://live.daqifi.com`. The owner does each release by hand.
+**Status: online since 2026-12-28.** The first release was commit 0daf451, on Cloudflare Workers, at `https://live.daqifi.com`. The owner does each release by hand.
 
 The page is one HTML file of about 175 KB. It needs a host that sends files over HTTPS with a few headers. It needs no server, no database and no account for visitors.
 
@@ -51,7 +51,7 @@ To stop the count, take the script out of `src/ui/visits.ts` and `build.mjs`.
 
 Cloudflare can add its own scripts to a page. In the first release it added two: one looks for bots, and one is for Web Analytics. The policy of the page blocked both, so they did not run and sent nothing. The rest of the page was the one that was built, byte for byte.
 
-The page now has the script that counts, so a second one would count each visit twice. The header `Cache-Control: no-transform` tells Cloudflare to add nothing, for the [bot script](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) and for [Web Analytics](https://developers.cloudflare.com/web-analytics/faq/). The documentation of Cloudflare says so, and the first release with this header has to show it. It counts for this address only, so the settings of the rest of `daqifi.com` stay as they are. Cloudflare then also [does not compress](https://developers.cloudflare.com/speed/optimization/content/compression/) the page: a visit loads about 180 KB, and not 100 KB. `npm run check-host` finds a page that was changed on its way.
+The page now has the script that counts, so a second one would count each visit twice. The header `Cache-Control: no-transform` tells Cloudflare to add nothing, for the [bot script](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) and for [Web Analytics](https://developers.cloudflare.com/web-analytics/faq/). The second release, commit 79bb8d6, showed that this works: the page came back byte for byte as it was built, and a visit in Chromium sent one message to the counter when it loaded. It counts for this address only, so the settings of the rest of `daqifi.com` stay as they are. Cloudflare then also [does not compress](https://developers.cloudflare.com/speed/optimization/content/compression/) the page: a visit loads about 180 KB, and not 100 KB. `npm run check-host` finds a page that was changed on its way.
 
 ## Before the first release
 
