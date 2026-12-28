@@ -3,16 +3,16 @@ schemaVersion: 1
 pattern: state-change
 swimlane: Experimenter → Board
 status: implemented
-implementedIn: https://github.com/daqifi/daqifi-live/pull/24
-shippedVersion: 1
-shippedOn: 2026-12-25
 ratifiedBy: Tyler Kron
-ratifiedOn: 2026-12-24
-ratifiedHash: sha256:1f9d7dffc638df846a8342655be5de779eb9420eb3da973c334c7726c6085594
-ratifiedSections: (preamble)=e1f4c56778aaf45a; Digital port contract=0d5b6801e8346916; Invariants=47c070eb48564e79; Rate contract=2bd89022914c847e; Scenarios=e9e63376c4adf87e; What the bench test taught=ef2bb4f1810aca1d
+ratifiedOn: 2026-12-28
+ratifiedHash: sha256:f26dd01d721e7339fc5b34fa48b794c699fb7a73c571d741f6b8fa4ebe9b0271
+ratifiedSections: (preamble)=e1f4c56778aaf45a; Digital port contract=0d5b6801e8346916; Invariants=9951e8cfab30a201; Rate contract=2bd89022914c847e; Scenarios=a1137800403a55f8; What the bench test taught=ef2bb4f1810aca1d
 reviewedBy: Tyler Kron
-reviewedOn: 2026-12-24
-version: 1
+reviewedOn: 2026-12-28
+implementedIn: https://github.com/daqifi/daqifi-live/pull/36
+shippedVersion: 2
+shippedOn: 2026-12-28
+version: 2
 ---
 
 # Choose inputs
@@ -25,6 +25,7 @@ The experimenter picks the analog inputs and digital lines to record. The board 
 - INV-015 — Take the highest rate from the board, for exactly the inputs that are chosen. Never calculate it in the page. The one exception: offer 5,859 Hz in place of 5,860 Hz.
 - INV-060 — Never change the direction or the level of a digital line. Other equipment can depend on it.
 - INV-016 — Reject a change of inputs while a recording runs.
+- INV-084 — On a phone, show the strips or the inputs, one at a time in the same place. Keep the buttons to start, to stop and to change between the two in view, with the strips and with the inputs.
 
 ## Scenarios
 
@@ -37,6 +38,10 @@ The experimenter picks the analog inputs and digital lines to record. The board 
 | The board reports a highest rate of 5,860 Hz | The page offers it | Offer 5,859 Hz as the highest rate. |
 | All inputs are chosen | The person clears the list | Offer no rate. Do not allow a start. |
 | A recording runs | The person looks at the inputs | Show them as locked. Say how to change them. |
+| The demo opens on a phone | The person looks at the page | Show every strip, the losses and the button to stop without scrolling. Say how many inputs are recorded. |
+| The strips are on a phone | The person selects **Inputs** | Show the inputs in place of the strips, with a target of at least 40 pixels for each one. A recording that runs goes on. |
+| A phone shows the inputs | The person starts a recording | Show the strips again. |
+| The phone is on its side | The strips are shown | Put the controls next to the strips, so that the strips keep the height. Show the five inputs of the demo and the controls without scrolling in a page of 748 x 241 pixels. |
 | A chosen rate is above the new limit | The person adds inputs | Lower the rate to the new limit and show it. |
 
 ## Rate contract

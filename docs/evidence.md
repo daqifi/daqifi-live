@@ -24,6 +24,17 @@ These runs are from 2026-12-24, in Chrome on an Apple silicon Mac. Each recordin
 - No person has used the page with a screen reader yet. The tests check names, roles and what speaks by itself.
 - A slowed-down processor is a hint about a small laptop, and not a measurement of one.
 
+## The page on a phone, with the simulated board only
+
+On 2026-12-27, the demo ran on a Galaxy A16 with Android 16 and Chrome 159.0.8154.112.
+
+- All five signals, the losses and the controls were in view without scrolling the page. That was so upright, with 384 x 636 pixels for the page, and on its side, with 748 x 241.
+- A tap set the reading line, and a second one removed it. The way back to live and the message after a save covered no signal and no control.
+- With 16 analog inputs and 1 digital line at 1,000 Hz, the page drew 90 frames per second. The slowest frame took 22 ms.
+- The file of a recording had 117,848 rows with an even step of 1 ms.
+- With nothing plugged in, **Connect a board** opened the empty list of Chrome: "No compatible devices found".
+- Not tried: a board on a phone, an iPhone, and larger letters. The page got a few small corrections of its layout after this test.
+
 ## The code of the page with a real board, without a browser
 
 These runs are from 2026-12-24, with one Nyquist 1 with firmware 3.10.0 on a Mac. `npm run try-board` uses the session, the decoder and the recording of the page from Node.js. **Chrome and Web Serial were not a part of it.** No wire was connected. Each recording took ten seconds.

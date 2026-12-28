@@ -218,13 +218,15 @@ export class Chart {
     const room = this.scroller.clientHeight;
     this.digitalHeight = analog === 0
       ? Math.min(56, Math.max(20, room / Math.max(1, digital)))
-      : digital <= 4 ? 28 : 20;
+      : digital <= 4 && analog * LOWEST_ANALOG + digital * 28 + BLOCK_SPACE <= room ? 28 : 20;
     const block = digital === 0 ? 0 : digital * this.digitalHeight + BLOCK_SPACE;
     this.analogHeight = Math.max(LOWEST_ANALOG, (room - block) / Math.max(1, analog));
     const height = Math.max(room, analog === 0 ? digital * this.digitalHeight : analog * this.analogHeight + block);
     this.scroller.style.setProperty('--analog-height', `${this.analogHeight}px`);
     this.scroller.style.setProperty('--digital-height', `${this.digitalHeight}px`);
     this.scroller.style.setProperty('--strips-height', `${height}px`);
+    // A height between two pixels would else show a scroll bar with nothing to scroll.
+    this.scroller.style.overflowY = height > room ? 'auto' : 'hidden';
 
     this.width = this.plot.clientWidth;
     this.height = height;

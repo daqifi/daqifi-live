@@ -1,6 +1,11 @@
 import type { Recording } from '../session/recording.ts';
 import type { Chart, View } from './chart.ts';
 
+/** A finger that moves no further than this has tapped, in pixels. */
+const TAP_REACH = 8;
+/** How close to the reading line a tap has to be to take it away: a finger is about this wide on each side. */
+const LINE_REACH = 20;
+
 /** The part of the recording that is on the screen: it follows the newest sample until the person moves it. */
 export class TimeWindow {
   readonly view: View = { end: 0, span: 5 };
@@ -22,6 +27,7 @@ export class TimeWindow {
 
   reset(): void {
     this.view.end = 0;
+    this.reading = null;
     this.follow();
   }
 
@@ -56,29 +62,38 @@ export class TimeWindow {
 
   private listen(plot: HTMLCanvasElement, onRead: () => void): void {
     const { chart, view } = this;
-    let drag: { x: number; end: number } | null = null;
+    let drag: { x: number; end: number; moved: boolean } | null = null;
     /** The keys moved the reading line last. A pointer that leaves then does not take it away. */
     let byKeys = false;
     plot.addEventListener('pointerdown', (event) => {
-      drag = { x: event.offsetX, end: view.end };
+      drag = { x: event.offsetX, end: view.end, moved: false };
       plot.setPointerCapture(event.pointerId);
     });
     plot.addEventListener('pointermove', (event) => {
       if (!drag) {
         this.reading = Math.min(chart.plotWidth, event.offsetX);
         byKeys = false;
-      } else if (Math.abs(event.offsetX - drag.x) > 2) {
+      } else if (drag.moved || Math.abs(event.offsetX - drag.x) > (event.pointerType === 'touch' ? TAP_REACH : 2)) {
+        drag.moved = true;
         this.reading = null;
         this.moveTo(drag.end - ((event.offsetX - drag.x) / chart.plotWidth) * view.span);
       }
     });
-    for (const end of ['pointerup', 'pointercancel'] as const) {
-      plot.addEventListener(end, () => {
-        drag = null;
-      });
-    }
-    plot.addEventListener('pointerleave', () => {
-      if (!byKeys) this.reading = null;
+    plot.addEventListener('pointerup', (event) => {
+      // A finger cannot point without a touch, so a tap puts the reading line there. A second tap on the line takes it away.
+      if (event.pointerType === 'touch' && drag && !drag.moved) {
+        const x = Math.min(chart.plotWidth, event.offsetX);
+        this.reading = this.reading !== null && Math.abs(this.reading - x) <= LINE_REACH ? null : x;
+        byKeys = false;
+        onRead();
+      }
+      drag = null;
+    });
+    plot.addEventListener('pointercancel', () => {
+      drag = null;
+    });
+    plot.addEventListener('pointerleave', (event) => {
+      if (!byKeys && event.pointerType !== 'touch') this.reading = null; // a finger leaves after each tap
     });
     plot.addEventListener('wheel', (event) => {
       const sideways = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);

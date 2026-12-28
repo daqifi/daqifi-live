@@ -1,3 +1,4 @@
+import type { Choice } from '../session/inputs.ts';
 import type { Limits, Session } from '../session/session.ts';
 import { MEMORY_FULL, type Recording, STOPPED } from '../session/recording.ts';
 import type { RefusalError } from '../session/refusal.ts';
@@ -37,6 +38,13 @@ export function boardText({ simulated, board, phase }: Session): { name: string;
   return simulated
     ? { name: 'Demo board', detail: `Firmware ${board.firmware}` }
     : { name: board.partNumber === 'Nq1' ? 'Nyquist 1' : board.partNumber, detail: `On USB · Firmware ${board.firmware} · ${board.serial.slice(-6)}` };
+}
+
+/** How many analog inputs and digital lines are chosen. */
+export function countInputs({ analog, digital }: Choice): number {
+  let count = 0;
+  for (let bits = analog | (digital << 16); bits !== 0; bits &= bits - 1) count++;
+  return count;
 }
 
 /** What the person has to know before the next start, or about the recording that runs. */
@@ -194,12 +202,24 @@ export function missingSupport({ secure, serial }: { secure: boolean; serial: bo
   return serial ? null : { text: 'To connect a board, open this page in Chrome or Edge on a computer. The demo works in this browser.' };
 }
 
+export const isAndroid = (userAgent: string): boolean => userAgent.includes('Android');
+
+/**
+ * Below the buttons of the start page. Chrome on Android has Web Serial since version 148, but its list of boards stays
+ * empty unless the maker of the phone opened its USB ports to the browser. The page cannot ask for that.
+ */
+export function startHint(userAgent: string): string {
+  return isAndroid(userAgent)
+    ? 'Most Android phones do not show USB boards to the browser. To connect a board, open this page in Chrome or Edge on a computer.'
+    : 'No board here? The demo runs a simulated one on this page.';
+}
+
 /**
  * After a prompt that closed without a board, or null if there is nothing to add. Ubuntu installs Chromium as a snap,
  * and its prompt stays empty until the person gives it access to USB. The page cannot see why the prompt closed.
  */
 export function closedPromptHelp(userAgent: string): { text: string; command: string; after: string } | null {
-  if (!userAgent.includes('Linux') || userAgent.includes('Android')) return null; // ChromeOS says CrOS
+  if (!userAgent.includes('Linux') || isAndroid(userAgent)) return null; // ChromeOS says CrOS
   return {
     text: 'No board in the list? If Chromium is a snap, run',
     command: 'sudo snap connect chromium:raw-usb',

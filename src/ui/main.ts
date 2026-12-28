@@ -12,7 +12,7 @@ import { runBackdrop } from './backdrop.ts';
 import { Chart, type Scale } from './chart.ts';
 import { save, SaveError } from './save.ts';
 import {
-  boardText, closedPromptHelp, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
+  boardText, closedPromptHelp, countInputs, discardQuestion, endText, facts, hertz, isAndroid, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, startHint, unavailableText,
 } from './text.ts';
 import { countVisit } from './visits.ts';
 import { TimeWindow } from './window.ts';
@@ -37,6 +37,8 @@ const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', 
 let session: Session | null = null;
 /** The recording that the strips show. */
 let shown: Recording | null = null;
+/** On a phone, the inputs and the strips take turns in the same place. The style decides when a window is that small. */
+let choosing = false;
 
 const chart = new Chart($('strips'), $<HTMLCanvasElement>('plot'), $<HTMLCanvasElement>('axis'));
 const time = new TimeWindow(chart, $<HTMLCanvasElement>('plot'), () => shown, () => render(), () => readAloud());
@@ -117,6 +119,7 @@ async function connect(): Promise<void> {
       }
       const chosen = session !== null && next.continue(session) ? session.choice : { analog: next.analogFound };
       session = next;
+      choosing = true;
       return choose(chosen);
     }
   } catch (error) {
@@ -150,6 +153,8 @@ async function leave(): Promise<void> {
   const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
   session = shown = null;
+  $('toast').hidden = true; // it was about the recording that is gone
+  choosing = false;
   chart.clear();
   render();
   if (text) await ask(text);
@@ -239,10 +244,17 @@ function buildControls(): void {
   }));
   $('leave').addEventListener('click', () => void act(leave));
   $('live').addEventListener('click', () => time.follow());
+  $('inputs').addEventListener('click', () => {
+    choosing = !choosing;
+    render();
+  });
   $('demo').addEventListener('click', () => void act(openDemo));
   for (const id of ['connect', 'again']) $(id).addEventListener('click', () => void act(connect));
   $('connect').hidden = noSupport !== null;
-  $('demo').classList.toggle('primary', noSupport !== null);
+  const demoFirst = noSupport !== null || isAndroid(navigator.userAgent);
+  $('demo').classList.toggle('primary', demoFirst);
+  $('connect').classList.toggle('primary', !demoFirst);
+  if (demoFirst) $('connect').before($('demo'));
   if (noSupport) {
     $('hint').textContent = `${noSupport.text} `;
     if (noSupport.link) {
@@ -251,7 +263,7 @@ function buildControls(): void {
       $('hint').append(link);
     }
   } else {
-    $('hint').textContent = 'No board here? The demo runs a simulated one on this page.';
+    $('hint').textContent = startHint(navigator.userAgent);
   }
   window.addEventListener('beforeunload', (event) => {
     if (shown?.irreplaceable) event.preventDefault();
@@ -317,6 +329,9 @@ function renderState(): void {
   run.disabled = busy || phase === 'closed' || (!running && (choice.analog | choice.digital) === 0);
 
   const locked = phase !== 'idle';
+  $('scope').classList.toggle('choosing', choosing);
+  $('inputs').setAttribute('aria-expanded', String(choosing));
+  $('inputs').textContent = choosing ? 'Show signals' : `Inputs (${countInputs(choice)})`;
   $<HTMLFieldSetElement>('terminals').disabled = locked;
   for (const { id } of BANKS) {
     for (const [i, pin] of [...$(id).querySelectorAll<HTMLLabelElement>('.pin')].entries()) {
@@ -352,6 +367,7 @@ function renderState(): void {
 /** Puts a new recording on the strips. */
 function show(recording: Recording): void {
   shown = recording;
+  choosing = false;
   const lane = (kind: string, name: string, label: string): HTMLElement => {
     const row = element('div', kind);
     const text = element('span', 'label', label);
@@ -365,6 +381,7 @@ function show(recording: Recording): void {
   const lines = element('div', 'lines');
   lines.append(...digital.map(({ name, label }) => lane('line', name, label)));
   $('gutter').replaceChildren(...analog.map(({ name, label }) => lane('lane', name, label)), ...(digital.length > 0 ? [lines] : []));
+  $('reading').textContent = '';
   chart.show(recording);
   time.reset();
 }
@@ -427,7 +444,7 @@ let readTimer = 0;
 function readAloud(): void {
   clearTimeout(readTimer);
   readTimer = window.setTimeout(() => {
-    if (!shown || shown.samples === 0 || time.reading === null) return;
+    if (!shown || shown.samples === 0 || time.reading === null) return setText($('reading'), '');
     const { seconds, values, ranges } = valuesAt(shown, chart.timeAt(time.reading, time.view));
     const names = [...shown.setup.analog, ...shown.setup.digital].map(({ name }) => name);
     const units = shown.setup.analog.length;
