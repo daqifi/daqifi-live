@@ -14,6 +14,7 @@ import { save, SaveError } from './save.ts';
 import {
   boardText, closedPromptHelp, discardQuestion, endText, facts, hertz, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, unavailableText,
 } from './text.ts';
+import { countVisit } from './visits.ts';
 import { TimeWindow } from './window.ts';
 
 const SPANS = [1, 2, 5, 10, 30, 60];
@@ -469,3 +470,4 @@ function frame(now: number): void {
 buildControls();
 render();
 requestAnimationFrame(frame);
+countVisit($('visits'));

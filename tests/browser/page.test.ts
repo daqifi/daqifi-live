@@ -150,6 +150,32 @@ test('the page', { concurrency }, async (suite) => {
     assert.equal(refused, 'img-src');
   });
 
+  void t.test('INV-040: only the public page counts the visit, and the script that counts can send nothing elsewhere', async (t) => {
+    const page = await open(t, { allowed: /Content.Security.Policy|example\.invalid/i });
+    assert.equal(await page.locator('#visits').isVisible(), false);
+    assert.equal(await page.locator('script[src]').count(), 0);
+
+    // The real script is not in this test. This one sends what it has to the counter, and to another address.
+    const counter = `
+      const post = (url) => fetch(url, { method: 'POST', body: document.querySelector('script[data-cf-beacon]').dataset.cfBeacon }).then(() => 'sent', () => 'refused');
+      window.outcome = Promise.all(['https://cloudflareinsights.com/cdn-cgi/rum', 'https://cloudflareinsights.com/', 'https://example.invalid/'].map(post));`;
+    const requests: string[] = [];
+    const headers = { 'access-control-allow-origin': '*' };
+    const lines = (await readFile(new URL('_headers', url), 'utf8')).split('\n').slice(1).filter((line) => line !== '');
+    const body = await readFile(new URL(url), 'utf8');
+    await page.context().route(/^https:/, (route) => {
+      const address = route.request().url();
+      requests.push(address);
+      if (address === 'https://live.daqifi.com/') return route.fulfill({ contentType: 'text/html', headers: Object.fromEntries(lines.map((line) => line.trim().split(/: (.*)/))), body });
+      return route.fulfill(address.endsWith('.js') ? { contentType: 'text/javascript', headers, body: counter } : { status: 204, headers });
+    });
+    await page.goto('https://live.daqifi.com/');
+    await page.waitForFunction(() => 'outcome' in window);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { outcome: Promise<string[]> }).outcome), ['sent', 'refused', 'refused']);
+    assert.deepEqual(requests, ['https://live.daqifi.com/', 'https://static.cloudflareinsights.com/beacon.min.js', 'https://cloudflareinsights.com/cdn-cgi/rum']);
+    assert.match(await page.locator('#visits').innerText(), /^Cloudflare counts the visits to this page\./);
+  });
+
   void t.test('INV-014, INV-062: quick clicks all count, and the rates belong to the last choice', async (t) => {
     const page = await openDemo(t);
     await stop(page);

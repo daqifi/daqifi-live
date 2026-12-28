@@ -18,7 +18,7 @@ for (const line of (await read('_headers')).split('\n').slice(1).filter((one) =>
   const [name, wanted] = line.trim().split(/: (.*)/);
   check(name, response.headers.get(name) === wanted, `${response.headers.get(name)}`);
 }
-// A host can add a script for statistics or for speed. The policy blocks it, but it does not belong here.
+// A host can add a script of its own. The one that counts visits is in the build already.
 check('the page is the one that was built, byte for byte', await response.text() === await read('index.html'));
 check('no cookie', response.headers.get('set-cookie') === null);
 if (address.hostname !== 'localhost') {
