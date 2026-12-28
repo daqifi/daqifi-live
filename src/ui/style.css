@@ -197,11 +197,11 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
  * A phone, or a small part of a window. The strips get the space. What the thumb needs is below them, and the inputs
  * take the place of the strips while the person chooses them.
  */
-@media (max-width: 760px), (max-height: 480px) and (max-width: 1000px) {
+@media (max-width: 760px), (max-height: 479px) and (max-width: 1000px) {
   :root { --control: 44px; text-size-adjust: 100%; -webkit-text-size-adjust: 100%; }
   body { height: auto; min-height: 100dvh; }
   /* With signals, the page is as high as the screen. In a window that is too low for that, the page scrolls. */
-  body:has(#scope:not([hidden])) { height: max(100dvh, 500px); }
+  body:has(#scope:not([hidden])) { height: max(100dvh, 480px); }
   .bar { gap: 8px; padding: 0 4px 0 12px; }
   .bar:has(#board:not([hidden])) .mark { font-size: 0; }
   .bar:has(#board:not([hidden])) .mark span, #board-detail, #board:has(#simulated:not([hidden])) #board-name { display: none; }
@@ -268,7 +268,7 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .facts dd { font-size: 12px; }
 }
 /* A phone on its side: the strips keep the height, and the controls stand next to them. Chrome's bars can leave 240 pixels. */
-@media (max-height: 480px) and (min-width: 560px) and (max-width: 1000px) {
+@media (max-height: 479px) and (min-width: 480px) and (max-width: 1000px) {
   :root { --control: clamp(34px, 11.6dvh, 44px); }
   body:has(#scope:not([hidden])) { height: max(100dvh, 240px); }
   .bar { height: 48px; }

@@ -539,7 +539,7 @@ test('the page', { concurrency }, async (suite) => {
   });
 
   void t.test('INV-084: a phone shows the strips or the inputs, and the buttons stay in view', async (t) => {
-    for (const [width, height] of [[360, 780], [393, 659], [320, 568], [734, 343], [844, 340], [748, 241]]) { // the last one is a Galaxy A16 on its side
+    for (const [width, height] of [[360, 780], [393, 659], [320, 568], [734, 343], [844, 340], [320, 480], [540, 320], [748, 241]]) { // the last one is a Galaxy A16 on its side
       const page = await openDemo(t, { viewport: { width, height }, touch: true });
       const what = `${width} x ${height}`;
       /** The controls that a person cannot reach without scrolling, or that lie on each other. */
@@ -555,7 +555,7 @@ test('the page', { concurrency }, async (suite) => {
       const lastStrip = (): Promise<boolean> => page.evaluate(() =>
         document.querySelector('.line')!.getBoundingClientRect().bottom <= document.querySelector('#strips')!.getBoundingClientRect().bottom + 1);
       await recorded(page, 300);
-      assert.deepEqual([await hidden(), await lastStrip(), await page.isVisible('#terminals')], [[], true, false], what);
+      assert.deepEqual([await hidden(), height === 480 || await lastStrip(), await page.isVisible('#terminals')], [[], true, false], what); // on the lowest one, the strips scroll
       assert.equal(await page.innerText('#inputs'), 'Inputs (5)');
       await page.tap('#inputs');
       assert.deepEqual([await hidden(), await page.isVisible('#plot'), await page.getAttribute('#inputs', 'aria-expanded')], [[], false, 'true'], what);
