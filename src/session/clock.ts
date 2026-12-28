@@ -45,6 +45,9 @@ export class SampleClock {
   /** Steps with a gap from before the period was known. */
   private earlyGaps: number[] = [];
   private suspects = 0;
+  /** The last stamp that did not fit, and its step from the one before it that did not fit either. */
+  private suspect = 0;
+  private pace = 0;
   private clockIsWrong = false;
   /** Without exact stamps, one step says little about the rate. All of them together do. */
   private periods = 0;
@@ -68,7 +71,7 @@ export class SampleClock {
   /**
    * Whether a stamp fits the raster of the ones before. Damaged bytes can look like a sample with a wrong
    * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved, or
-   * the clock of the computer is wrong.
+   * the clock of the computer is wrong. If they keep a pace of their own, the period came from a damaged stamp.
    */
   accepts(ticks: number, now: number): boolean {
     if (!this.started) return true;
@@ -78,10 +81,18 @@ export class SampleClock {
     const periods = Math.round(step / period);
     const slack = this.exact && this.period !== 0 ? 1
       : Math.min(0.45 * period, 0.1 * period + 0.002 * step + (this.exact ? 0 : SampleClock.LATE * this.tickHz));
-    if ((periods >= 1 && Math.abs(step - periods * period) <= slack) || ++this.suspects === 3) {
+    if (periods >= 1 && Math.abs(step - periods * period) <= slack) {
       this.suspects = 0;
       return true;
     }
+    const pace = (ticks - this.suspect) >>> 0;
+    if (++this.suspects === 3) {
+      this.suspects = 0;
+      if (this.exact && this.period !== 0 && pace === this.pace && Math.abs(pace - this.requested) < 0.5 * this.requested) this.period = pace;
+      return true;
+    }
+    this.suspect = ticks;
+    this.pace = pace;
     this.clockIsWrong = false;
     return false;
   }

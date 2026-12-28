@@ -255,6 +255,18 @@ test('INV-025: bytes that look like a sample with a wrong time never move the re
   assert.ok(kept / 2000 > 297, `${kept / 2000}`);
 });
 
+test('INV-025, INV-056: a wrong stamp in the second sample costs a few samples, and not two of every three', () => {
+  for (const wrong of [-200, -50, -3, 3, 50, 200]) {
+    const recording = new Recording(setup());
+    const stamp = (n: number): number => 1 + n * (HZ / 1000) + (n === 1 ? wrong : 0);
+    feed(recording, ...Array.from({ length: 300 }, (_, n) => encodeSample(new Writer(), stamp(n), [n], 0, 1, 1, 0)));
+    assert.ok(recording.samples >= 295, `${wrong}: ${recording.samples} samples`);
+    assert.equal(recording.samples + recording.missing, 300, String(wrong));
+    assert.equal(recording.measuredHz, 1000, String(wrong));
+    assert.equal(recording.store.latest, 0.299, String(wrong));
+  }
+});
+
 test('INV-048, INV-058, INV-027: at the memory limit the recording ends and keeps everything', () => {
   const recording = new Recording(setup({ limitBytes: 1 })); // one block: 4,096 samples
   const all = Array.from({ length: 4136 }, (_, n) => message(n, [n % 4096], 0));
