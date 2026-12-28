@@ -85,7 +85,7 @@ export const lessons: readonly Lesson[] = [
           within: () => 1,
           decimals: 1,
           hint: 'Count from one top to the next. With 1 s shown, the number of tops in the window is the answer.',
-          after: 'Waves in a second are called hertz. So this signal has about 9 Hz.',
+          after: 'This number is the frequency of the signal. Its unit is the hertz (Hz): one wave in a second is 1 Hz.',
         },
       },
       {
@@ -100,7 +100,7 @@ export const lessons: readonly Lesson[] = [
           within: () => 0.3,
           decimals: 1,
           hint: 'Count the tops in 5 s and divide by 5.',
-          after: 'This slow wave does not exist. The board looks every 0.1 s, and by then the real wave has made almost one full turn. The samples catch it a little earlier in its turn each time, and together they look like a slow wave. That is called aliasing. Nothing in the picture tells you that it is wrong.',
+          after: 'A generator at 9 Hz makes no such slow wave. The board looks every 0.1 s, and by then the real wave has made almost one full turn. The samples catch it a little earlier in its turn each time, and together they look like a slow wave. That is called aliasing. Nothing in the picture tells you that it is wrong.',
         },
       },
       {
@@ -115,7 +115,7 @@ export const lessons: readonly Lesson[] = [
           within: () => 1,
           decimals: 1,
           hint: 'The tops have corners now. Count them as before.',
-          after: 'The number is right again. The shape is still rough, with five or six samples in a wave. For a good picture, take ten or more.',
+          after: 'The number is right again. The shape is still rough: at 9 Hz, a wave has only five or six samples. For a good picture, take ten or more.',
         },
       },
       {
@@ -308,9 +308,16 @@ export function missingFor(step: Step, lesson: Lesson, recording: Recording | nu
 
 export type Verdict = 'right' | 'wrong' | 'not a number' | 'too little';
 
-/** Compares an answer with the recording. "1,576" is right if either way to read the comma is. */
+/** The numbers that a text can mean. "1,58" has a decimal comma, "1,000.5" a separator of thousands, and "1,576" can be both. */
+function readings(text: string): number[] {
+  const decimal = /^[^,]*,[^,.]*$/.test(text) ? text.replace(',', '.') : text;
+  const thousands = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text) ? [text.replaceAll(',', '')] : [];
+  return text === '' ? [] : [decimal, ...thousands].map(Number).filter(Number.isFinite);
+}
+
+/** Compares an answer with the recording. It is right if one way to read it is. */
 export function checkAnswer({ question }: Step, text: string, recording: Recording | null): Verdict {
-  const answers = text.trim() === '' ? [] : ['.', ''].map((comma) => Number(text.trim().replace(',', comma))).filter(Number.isFinite);
+  const answers = readings(text.trim());
   if (answers.length === 0) return 'not a number';
   const expected = question.expected(recording);
   if (expected === null) return 'too little';

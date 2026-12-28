@@ -43,6 +43,12 @@ test('lessons', { concurrency: true }, async (t) => {
     const recording = await record('sample-rate', 1000, 2, { wiring: sine(7) });
     assert.equal(checkAnswer(step, '7', recording), 'right');
     assert.equal(checkAnswer(step, '9', recording), 'wrong');
+    assert.equal(answerText(step, recording), '7 per second');
+  });
+
+  it('INV-094: no text after an answer claims a frequency that the recording can contradict', () => {
+    // The student can set the generator to another frequency. So 9 Hz is only in a sentence that says "at 9 Hz".
+    for (const { question } of lesson('sample-rate').steps) assert.doesNotMatch(question.after.replaceAll(/\bat 9 Hz/g, ''), /\b9\b/);
   });
 
   it('INV-094: a constant voltage has no waves to count', async () => {
@@ -80,10 +86,15 @@ test('lessons', { concurrency: true }, async (t) => {
   it('INV-095: numbers can have a comma, and a word is no wrong answer', () => {
     const rule = lesson('sample-rate').steps[3];
     for (const answer of ['1000', '1,000', ' 1000 ']) assert.equal(checkAnswer(rule, answer, null), 'right', answer);
-    assert.equal(checkAnswer(rule, '500', null), 'wrong');
+    for (const answer of ['500', '10,00', '100,0', '1,0,00', '0,1000']) assert.notEqual(checkAnswer(rule, answer, null), 'right', answer);
     for (const answer of ['', 'fast', '1 000 Hz']) assert.equal(checkAnswer(rule, answer, null), 'not a number', answer);
     const voltage = { ...rule, question: { ...rule.question, expected: () => 1.576, within: () => 0.05 } };
     for (const answer of ['1.58', '1,58', '1,576']) assert.equal(checkAnswer(voltage, answer, null), 'right', answer);
+    const noise = { ...rule, question: { ...rule.question, expected: () => 20.1, within: () => 4 } };
+    for (const answer of ['2,0', '0,20', '2,01']) assert.equal(checkAnswer(noise, answer, null), 'wrong', answer);
+    for (const answer of ['20,1', '20.1']) assert.equal(checkAnswer(noise, answer, null), 'right', answer);
+    const large = { ...rule, question: { ...rule.question, expected: () => 1234567.5, within: () => 0 } };
+    assert.equal(checkAnswer(large, '1,234,567.5', null), 'right');
   });
 
   it('INV-091: the page says what is missing, one thing at a time', async () => {
