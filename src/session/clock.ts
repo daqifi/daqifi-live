@@ -20,6 +20,8 @@ export class SampleClock {
   private static readonly STEADY = 500;
   private static readonly SOON = 3000;
   private static readonly AHEAD = 3000;
+  /** After this many stamps that do not fit, the next one is believed, so that a recording never stays stuck. */
+  private static readonly SUSPECTS = 8;
   /** How far the clock of the computer can be off, in wraps of the counter. This is about four hours. */
   private static readonly WRAPS = 150;
   private readonly tickHz: number;
@@ -44,10 +46,11 @@ export class SampleClock {
   private gaps = 0;
   /** Steps with a gap from before the period was known. */
   private earlyGaps: number[] = [];
-  private suspects = 0;
-  /** The last stamp that did not fit, and its step from the one before it that did not fit either. */
-  private suspect = 0;
-  private pace = 0;
+  /** The stamps since the last sample that did not fit, oldest first. Damaged bytes can add some that no sample had. */
+  private suspects: number[] = [];
+  /** The step of the last sample, and how many samples in a row had it. */
+  private lastStep = 0;
+  private sameSteps = 0;
   private clockIsWrong = false;
   /** Without exact stamps, one step says little about the rate. All of them together do. */
   private periods = 0;
@@ -70,37 +73,53 @@ export class SampleClock {
 
   /**
    * Whether a stamp fits the raster of the ones before. Damaged bytes can look like a sample with a wrong
-   * stamp, and one of those would move every later sample. Three in a row are believed: then the raster moved, or
-   * the clock of the computer is wrong. If they keep a pace of their own, the period came from a damaged stamp.
-   * That is asked first: with a wrong period, a number of wraps that fits is chance.
+   * stamp, and one of those would move every later sample. Three that keep a pace among themselves are believed:
+   * then the raster moved, or the clock of the computer is wrong. If that pace is another one than the period, the
+   * period came from a damaged stamp. That is asked first: with a wrong period, a number of wraps that fits is chance.
    */
   accepts(ticks: number, now: number): boolean {
     if (!this.started) return true;
-    const pace = (ticks - this.suspect) >>> 0;
-    if (this.suspects === 2 && this.exact && this.period !== 0 && pace !== this.period && pace === this.pace && Math.abs(pace - this.requested) < 0.5 * this.requested) {
-      this.suspects = 0;
-      this.clockIsWrong = false;
-      this.period = pace;
+    const pace = this.exact && this.period !== 0 ? this.paceUpTo(ticks) : 0;
+    const corrected = pace !== 0 && pace !== this.period;
+    if (corrected) this.period = pace;
+    this.clockIsWrong = !corrected && this.keepsRaster(ticks);
+    const believed = corrected || this.clockIsWrong || this.suspects.length === SampleClock.SUSPECTS;
+    const step = this.step(this.stampOf(ticks), now);
+    const periods = Math.round(step / (this.period || this.requested));
+    // Before the period is known, nearly every long step fits, and a stamp from before the first sample is a long step.
+    const backwards = this.period === 0 && step >= 2 ** 31;
+    if (believed || (periods >= 1 && !backwards && this.fits(step))) {
+      this.suspects = [];
       return true;
     }
-    this.clockIsWrong = this.suspects === 2;
-    const step = this.step(this.stampOf(ticks), now);
+    this.suspects.push(ticks);
+    return false;
+  }
+
+  /** The step that leads to this stamp by way of two suspects, if it is near the one that was asked for. 0 = none. */
+  private paceUpTo(ticks: number): number {
+    for (const one of this.suspects) {
+      const pace = (ticks - one) >>> 0;
+      if (Math.abs(pace - this.requested) < 0.5 * this.requested && this.suspects.includes((one - pace) >>> 0)) return pace;
+    }
+    return 0;
+  }
+
+  /** Whether two suspects and this stamp lie on one raster, whatever its distance from the samples before. */
+  private keepsRaster(ticks: number): boolean {
+    const follows = (from: number, to: number): boolean => {
+      const step = (to - from) >>> 0;
+      return Math.round(step / (this.period || this.requested)) >= 1 && this.fits(step);
+    };
+    return this.suspects.some((second, i) => follows(second, ticks) && this.suspects.slice(0, i).some((first) => follows(first, second)));
+  }
+
+  /** Whether a step is a whole number of periods, as well as that is known. */
+  private fits(step: number): boolean {
     const period = this.period || this.requested;
-    const periods = Math.round(step / period);
     const slack = this.exact && this.period !== 0 ? 1
       : Math.min(0.45 * period, 0.1 * period + 0.002 * step + (this.exact ? 0 : SampleClock.LATE * this.tickHz));
-    if (periods >= 1 && Math.abs(step - periods * period) <= slack) {
-      this.suspects = 0;
-      return true;
-    }
-    if (++this.suspects === 3) {
-      this.suspects = 0;
-      return true;
-    }
-    this.suspect = ticks;
-    this.pace = pace;
-    this.clockIsWrong = false;
-    return false;
+    return Math.abs(step - Math.round(step / period) * period) <= slack;
   }
 
   next(sent: number, now: number): number {
@@ -122,8 +141,11 @@ export class SampleClock {
       else this.gaps += this.lost(step);
     } else if (!this.exact) {
       this.period = this.requested;
-    } else if (!unsure && (this.period === 0 || step < this.period)) {
-      this.period = step;
+    } else if (!unsure) {
+      this.sameSteps = step === this.lastStep ? this.sameSteps + 1 : 1;
+      this.lastStep = step;
+      // The shortest step is the period, unless a damaged stamp made it one tick too short.
+      if (this.period === 0 || step < this.period || this.sameSteps === 3) this.period = step;
     }
     return this.elapsed / this.tickHz;
   }

@@ -255,15 +255,25 @@ test('INV-025: bytes that look like a sample with a wrong time never move the re
   assert.ok(kept / 2000 > 297, `${kept / 2000}`);
 });
 
-test('INV-025, INV-056: a wrong stamp in the second sample costs a few samples, and not two of every three', () => {
-  for (const wrong of [-200, -50, -9, -3, 3, 29, 50, 200]) {
-    const recording = new Recording(setup());
-    const stamp = (n: number): number => 1 + n * (HZ / 1000) + (n === 1 ? wrong : 0);
-    feed(recording, ...Array.from({ length: 300 }, (_, n) => encodeSample(new Writer(), stamp(n), [n], 0, 1, 1, 0)));
-    assert.ok(recording.samples >= 295, `${wrong}: ${recording.samples} samples`);
-    assert.equal(recording.samples + recording.missing, 300, String(wrong));
-    assert.equal(recording.measuredHz, 1000, String(wrong));
-    assert.equal(recording.store.latest, 0.299, String(wrong));
+test('INV-025, INV-056: a wrong stamp in one of the first samples costs a few samples, and moves neither the time nor the rate', () => {
+  // The bytes behind a sample that is refused are looked at one by one, and some of them read as a sample at tick 0.
+  // So the sweep goes through the decoder. The far ones made a wrong number of wraps of the counter fit.
+  const offsets = [...Array.from({ length: 401 }, (_, i) => i - 200), -1498, -1239, -1225, -881, -511, 875, 889].filter((offset) => offset !== 0);
+  for (const [requestedHz, period] of [[1000, PERIOD], [4921, 8536]]) {
+    for (const damaged of [1, 2]) {
+      for (const start of [1, 2 ** 32 - 50 * period - 9]) {
+        for (const wrong of offsets) {
+          const recording = new Recording(setup({ requestedHz }));
+          const stamp = (n: number): number => (start + n * period + (n === damaged ? wrong : 0)) >>> 0 || 1;
+          feed(recording, ...Array.from({ length: 60 }, (_, n) => encodeSample(new Writer(), stamp(n), [(n * 37) % 4096], 0, 1, 1, n & 1)));
+          const at = `${requestedHz} Hz, sample ${damaged} off by ${wrong}, from ${start}`;
+          assert.ok(recording.samples >= 54, `${at}: ${recording.samples} samples`);
+          assert.equal(recording.samples + recording.missing, 60, at);
+          assert.equal(recording.measuredHz, HZ / period, at);
+          assert.ok(Math.abs(recording.store.latest - (59 * period) / HZ) < 1e-9, `${at}: ${recording.store.latest} s`);
+        }
+      }
+    }
   }
 });
 
