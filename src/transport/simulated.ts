@@ -1,4 +1,4 @@
-import type { ToBoard, FromBoard } from './board-worker.ts';
+import type { ToBoard, FromBoard, Wiring } from './board-worker.ts';
 import type { Transport, TransportEvents } from './transport.ts';
 
 /**
@@ -21,6 +21,11 @@ export class SimulatedTransport implements Transport {
       events.onData(new Uint8Array(data));
     };
     this.post({ type: 'open' });
+  }
+
+  /** Puts the circuit of a lesson on the inputs. It works during a recording too, as on a breadboard. */
+  wire(wiring: Wiring): void {
+    this.post({ type: 'wire', wiring });
   }
 
   async write(data: Uint8Array): Promise<void> {

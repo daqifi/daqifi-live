@@ -1,15 +1,18 @@
 import './style.css';
+import { type Lesson, lessons } from '../lessons/lessons.ts';
 import { startDemo } from '../session/demo.ts';
 import type { Choice } from '../session/inputs.ts';
 import type { Recording } from '../session/recording.ts';
 import { type Refusal, RefusalError } from '../session/refusal.ts';
 import { Session } from '../session/session.ts';
+import { lessonSignals } from '../sim/lesson-signals.ts';
 import { analogSignals, digitalSignals } from '../sim/signals.ts';
 import { SimulatedTransport } from '../transport/simulated.ts';
 import { TransportError } from '../transport/transport.ts';
 import { pickPort, type SerialLike, WebSerialTransport } from '../transport/web-serial.ts';
 import { runBackdrop } from './backdrop.ts';
 import { Chart, type Scale } from './chart.ts';
+import { LessonPanel, lessonInAddress } from './lesson.ts';
 import { save, SaveError } from './save.ts';
 import {
   boardText, closedPromptHelp, countInputs, discardQuestion, endText, facts, hertz, isAndroid, missingSupport, notes, type Question, rateChoices, refusalText, releaseText, startHint, unavailableText,
@@ -39,9 +42,17 @@ let session: Session | null = null;
 let shown: Recording | null = null;
 /** On a phone, the inputs and the strips take turns in the same place. The style decides when a window is that small. */
 let choosing = false;
+/** The simulated board, whose circuit a lesson can change. */
+let breadboard: SimulatedTransport | null = null;
 
 const chart = new Chart($('strips'), $<HTMLCanvasElement>('plot'), $<HTMLCanvasElement>('axis'));
 const time = new TimeWindow(chart, $<HTMLCanvasElement>('plot'), () => shown, () => render(), () => readAloud());
+
+const panel = new LessonPanel((lesson, ohms) => breadboard?.wire({ lesson, ohms }), () => {
+  panel.close();
+  render();
+  $('plot').focus({ preventScroll: true });
+});
 
 // --- actions --------------------------------------------------------------------------------------
 
@@ -70,17 +81,25 @@ function report(error: unknown): void {
   toast(known ? error.message : 'Something went wrong. Reload the page to start again.');
 }
 
-async function openDemo(): Promise<void> {
+async function openDemo(lesson: Lesson | null = null): Promise<void> {
   const source = URL.createObjectURL(new Blob([BOARD_WORKER_SOURCE], { type: 'text/javascript' }));
-  const demo = new Session(new SimulatedTransport(new Worker(source)), {
+  const board = new SimulatedTransport(new Worker(source));
+  const signals = lesson ? lessonSignals(lesson.id, lesson.ohms) : analogSignals;
+  const demo = new Session(board, {
     limitBytes,
-    labels: { analog: analogSignals.map(({ name }) => name), digital: digitalSignals.map(({ name }) => name) },
+    labels: { analog: signals.map(({ name }) => name), digital: digitalSignals.map(({ name }) => name) },
     onChange: () => render(),
   });
   session = demo;
   try {
-    await startDemo(demo);
-    $('plot').focus({ preventScroll: true });
+    if (lesson) {
+      await demo.open();
+      breadboard = board;
+      await startLesson(lesson);
+    } else {
+      await startDemo(demo);
+      $('plot').focus({ preventScroll: true });
+    }
   } catch (error) {
     session = null;
     await demo.release();
@@ -90,13 +109,34 @@ async function openDemo(): Promise<void> {
   }
 }
 
+/** The person starts the recording: what the rate does is a part of the lesson. */
+async function startLesson(lesson: Lesson): Promise<void> {
+  choosing = false;
+  session!.requestedHz = 1000;
+  await session!.choose({ analog: lesson.analog, digital: 0 });
+  panel.start(lesson, session!.simulated);
+}
+
+/** Asks which board to use for a lesson. A real one needs a browser that can connect it. */
+async function offerLesson(lesson: Lesson): Promise<void> {
+  const own = noSupport === null;
+  const chosen = await pick({
+    title: lesson.title,
+    text: `${lesson.summary} It takes about 10 minutes.${own ? ' The simulated board has the circuit already. With your own board, you build it.' : ''}`,
+    answers: ['Close', ...(own ? ['Use my own board'] : []), 'Use the simulated board'],
+    usual: own ? 2 : 1,
+  });
+  if (chosen === (own ? 2 : 1)) await openDemo(lesson);
+  else if (own && chosen === 1) await connect(lesson);
+}
+
 const serial = (navigator as { serial?: SerialLike }).serial;
 const noSupport = missingSupport({ secure: isSecureContext, serial: serial !== undefined });
 
 let connecting = false;
 
 /** Connects the board that the person chooses. The last recording stays on the screen until the next one starts. */
-async function connect(): Promise<void> {
+async function connect(lesson: Lesson | null = null): Promise<void> {
   let allowStopOf: Refusal | undefined;
   try {
     const port = await pickPort(serial!);
@@ -119,6 +159,7 @@ async function connect(): Promise<void> {
       }
       const chosen = session !== null && next.continue(session) ? session.choice : { analog: next.analogFound };
       session = next;
+      if (lesson) return await startLesson(lesson);
       choosing = true;
       return choose(chosen);
     }
@@ -152,7 +193,8 @@ async function leave(): Promise<void> {
   if (!(await mayDiscard(session!.phase === 'closed' ? 'Discard the recording' : 'Disconnect and discard'))) return;
   const { simulated, phase } = session!;
   const text = releaseText(await session!.release());
-  session = shown = null;
+  session = shown = breadboard = null;
+  panel.close();
   $('toast').hidden = true; // it was about the recording that is gone
   choosing = false;
   chart.clear();
@@ -162,7 +204,10 @@ async function leave(): Promise<void> {
 }
 
 /** Shows a question. Resolves to true for the second answer, which is the one that changes something. */
-function ask({ title, text, link, answers }: Question): Promise<boolean> {
+const ask = async (question: Question): Promise<boolean> => (await pick(question)) === 1;
+
+/** Shows a question. Resolves to the number of the answer. Escape means the first one. */
+function pick({ title, text, link, answers, usual = 0 }: Question): Promise<number> {
   const dialog = $<HTMLDialogElement>('dialog');
   $('dialog-title').textContent = title;
   $('dialog-text').textContent = text;
@@ -170,14 +215,14 @@ function ask({ title, text, link, answers }: Question): Promise<boolean> {
   $('dialog-link').textContent = link?.text ?? '';
   $<HTMLAnchorElement>('dialog-link').href = link?.href ?? '';
   $('dialog-answers').replaceChildren(...answers.map((answer, i) => {
-    const button = element('button', i === 0 ? 'primary' : '', answer);
+    const button = element('button', i === usual ? 'primary' : '', answer);
     button.addEventListener('click', () => dialog.close(String(i)));
-    button.autofocus = i === 0;
+    button.autofocus = i === usual;
     return button;
   }));
   dialog.returnValue = '';
   dialog.showModal();
-  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === '1'), { once: true }));
+  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(Number(dialog.returnValue)), { once: true }));
 }
 
 function choose(change: Partial<Choice>): void {
@@ -201,6 +246,16 @@ function radios<T extends string | number>(
     input.addEventListener('change', () => choose(value));
     label.append(input, element('span', '', text));
     return label;
+  }));
+}
+
+function buildLessons(): void {
+  $('lessons').append(...lessons.map((lesson) => {
+    const item = element('li');
+    const button = element('button', 'quiet', lesson.title);
+    button.addEventListener('click', () => void act(() => offerLesson(lesson)));
+    item.append(button);
+    return item;
   }));
 }
 
@@ -361,6 +416,9 @@ function renderState(): void {
   $('live').hidden = !running || time.following;
   $('empty').hidden = shown !== null;
   $('chart').classList.toggle('blank', shown === null);
+  $('scope').classList.toggle('learning', panel.lesson !== null);
+  $('lesson').hidden = panel.lesson === null;
+  renderLesson();
   renderFacts();
 }
 
@@ -384,6 +442,11 @@ function show(recording: Recording): void {
   $('reading').textContent = '';
   chart.show(recording);
   time.reset();
+}
+
+function renderLesson(): void {
+  const { phase, simulated } = session!;
+  panel.render({ recording: shown, running: phase === 'recording', simulated });
 }
 
 function renderFacts(): void {
@@ -467,6 +530,7 @@ function toast(message: string): void {
 
 let previousFrame = 0;
 let previousText = 0;
+let previousLesson = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -482,9 +546,17 @@ function frame(now: number): void {
     previousText = now;
     renderFacts();
   }
+  if (now - previousLesson > 300) {
+    previousLesson = now;
+    renderLesson();
+  }
 }
 
 buildControls();
+buildLessons();
 render();
 requestAnimationFrame(frame);
 countVisit($('visits'));
+// A teacher can send the address of a lesson to a class.
+const asked = lessonInAddress(location.search);
+if (asked) void act(() => offerLesson(asked));

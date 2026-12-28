@@ -28,6 +28,7 @@
       <p>Plug a Nyquist 1 into USB, choose inputs, record and save. There is nothing to install.</p>
       <div class="choices"><button id="connect" class="primary">Connect a board</button><button id="demo">Start the demo</button></div>
       <p class="hint" id="hint" role="status"></p>
+      <div class="lessons"><h3>Or take a lesson</h3><ul id="lessons"></ul></div>
       <p class="hint" id="visits" hidden>Cloudflare counts the visits to this page. Your recordings stay on this computer.</p>
     </div>
   </main>
@@ -58,6 +59,27 @@
         <span class="axis-start"></span><canvas id="axis" aria-hidden="true"></canvas>
         <p class="empty" id="empty">Choose the inputs and a rate, then press Start.</p>
       </div>
+      <section class="lesson" id="lesson" aria-labelledby="lesson-name" hidden>
+        <header><h2 id="lesson-name"></h2><button id="lesson-close" class="quiet" aria-label="Close the lesson">Close</button></header>
+        <details id="lesson-wiring"><summary>What is connected</summary><p id="lesson-setup"></p><div id="lesson-picture"></div></details>
+        <p class="lesson-count" id="lesson-count"></p>
+        <h3 id="lesson-step" tabindex="-1"></h3>
+        <div id="lesson-text"></div>
+        <p id="lesson-by-hand"></p>
+        <button id="lesson-swap" hidden></button>
+        <div id="lesson-averages" hidden>
+          <canvas id="lesson-plot" aria-hidden="true"></canvas>
+          <table><thead><tr><th scope="col">Samples in an average</th><th scope="col">Scatter</th></tr></thead><tbody id="lesson-table"></tbody></table>
+        </div>
+        <form id="lesson-form">
+          <label for="lesson-answer" id="lesson-question"></label>
+          <div><input id="lesson-answer" inputmode="decimal" autocomplete="off" aria-describedby="lesson-unit lesson-missing"><span id="lesson-unit"></span><button id="lesson-check">Check</button></div>
+        </form>
+        <p class="lesson-missing" id="lesson-missing" role="status"></p>
+        <p id="lesson-feedback" role="status"></p>
+        <button id="lesson-show" class="quiet" hidden>Show the answer</button>
+        <div class="lesson-steps"><button id="lesson-back" class="quiet">Back</button><button id="lesson-next">Next step</button></div>
+      </section>
     </div>
     <footer class="footer">
       <p class="ended" id="ended" role="status"></p>

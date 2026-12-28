@@ -1,6 +1,6 @@
 import { USB_PRODUCT_ID, USB_VENDOR_ID } from '../protocol/scpi.ts';
 import { Writer, varintSize, zigzagEncode } from '../protocol/wire.ts';
-import { Noise, analogSignals, digitalSignals } from './signals.ts';
+import { Noise, type Signal, analogSignals, digitalSignals } from './signals.ts';
 
 const TIMESTAMP_HZ = 42_000_000;
 const STREAM_TIMER_HZ = 10_500_000;
@@ -113,6 +113,8 @@ export class SimulatedBoard {
   /** Set to accept a start and send nothing. */
   mute = false;
   monitoring: boolean;
+  /** What is wired to the analog inputs. */
+  wiring: readonly Signal[] = analogSignals;
 
   private readonly state: BoardState;
   sdLogging: boolean;
@@ -255,7 +257,7 @@ export class SimulatedBoard {
     const slot = (this.poolRead + this.poolUsed) % POOL_SAMPLES;
     const count = this.enabled.length;
     for (let j = 0; j < count; j++) {
-      const code = Math.round((analogSignals[this.enabled[j]].volts(t, this.noise) / 5) * ADC_CODES);
+      const code = Math.round((this.wiring[this.enabled[j]].volts(t, this.noise) / 5) * ADC_CODES);
       this.poolValues[slot * CHANNELS + j] = Math.max(0, Math.min(ADC_CODES - 1, code));
     }
     let present = (1 << count) - 1;

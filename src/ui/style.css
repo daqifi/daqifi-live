@@ -157,6 +157,42 @@ output { font: 500 14px/1.2 var(--mono); text-align: right; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 17px; color: var(--ink-3); pointer-events: none; }
 .empty:empty { display: none; }
 
+/* --- a lesson --- */
+.lessons h3 { font-size: 15px; font-weight: 600; }
+.lessons ul { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 0 0 0 -14px; padding: 0; list-style: none; }
+.lessons button { color: var(--blue-deep); }
+.learning .stage { grid-template-columns: 158px minmax(0, 1fr) 340px; }
+.lesson { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 16px; overflow-y: auto; border-radius: 8px; background: var(--paper); }
+.lesson > * { flex: none; }
+.lesson header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lesson h2 { font-size: 17px; line-height: 1.25; }
+.lesson header button { margin-right: -10px; padding: 0 10px; }
+.lesson h3 { font-size: 16px; line-height: 1.3; }
+.lesson h3:focus { outline: none; }
+.lesson p + p { margin-top: 8px; }
+.lesson p:empty { display: none; }
+.lesson-count { font-size: 13px; color: var(--ink-3); }
+.lesson summary { cursor: pointer; font-size: 14px; color: var(--blue-deep); }
+.lesson details p { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+.lesson svg { display: block; width: 220px; margin: 8px 0 0; fill: none; stroke: var(--ink-2); stroke-width: 1.6; }
+.lesson svg circle { fill: var(--ink-2); }
+.lesson svg text { fill: var(--ink); stroke: none; font: 500 12px var(--mono); }
+.lesson form { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lesson form label { font-weight: 600; }
+.lesson form div { display: flex; align-items: center; gap: 8px; }
+.lesson form input { width: 110px; height: var(--control); padding: 0 10px; border: 1px solid var(--edge); border-radius: 6px; background: var(--paper); font-family: var(--mono); font-size: 16px; }
+.lesson form input:disabled { opacity: 0.45; }
+.lesson form button { margin-left: auto; }
+.lesson-missing { font-size: 14px; color: var(--warn); }
+.lesson-steps { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+#lesson-plot { display: block; width: 100%; height: 90px; margin-bottom: 8px; border: 0 solid var(--ink-3); border-radius: 6px; background: var(--bench); color: var(--blue); }
+.lesson table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.lesson th { text-align: left; font-weight: 400; color: var(--ink-2); }
+.lesson td, .lesson thead th:last-child { text-align: right; }
+.lesson td { font: 500 14px var(--mono); }
+.lesson tbody tr { border-top: 1px solid var(--grid); }
+.lesson tbody label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+
 /* --- what was recorded --- */
 .footer { min-height: 34px; padding: 6px 4px; font-size: 13px; }
 .facts { display: flex; flex-wrap: wrap; gap: 0 24px; }
@@ -302,4 +338,13 @@ dialog p { margin: 10px 0; color: var(--ink-2); }
   .scope { grid-template-columns: 88px minmax(0, 1fr) 104px; }
   .segments span { font-size: 13px; }
   select { padding: 0 2px; }
+}
+/* With a lesson, the page of a small window scrolls: the signals and their controls first, and the lesson below them. */
+@media (max-width: 760px), (max-height: 479px) and (max-width: 1000px) {
+  body:has(#scope:not([hidden]) #lesson:not([hidden])) { height: auto; }
+  .scope.learning { grid-template: "stage stage stage" 240px "facts facts facts" auto "note note note" auto "time time scale" auto "run rate inputs" auto "lesson lesson lesson" auto / 96px minmax(0, 1fr) 118px; }
+  .learning.choosing { grid-template-rows: 420px; }
+  .learning .stage { display: contents; }
+  .learning :is(.chart, .terminals) { grid-area: stage; }
+  .learning .lesson { grid-area: lesson; overflow: visible; }
 }
