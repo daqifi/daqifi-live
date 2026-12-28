@@ -2,7 +2,7 @@
 
 DAQiFi Live is a web page that shows the signals of a DAQiFi Nyquist 1 on USB. It needs Chrome or Edge on a computer. It installs nothing and needs no account.
 
-**The page is not published yet.** The address below is the planned one.
+The page is online at [live.daqifi.com](https://live.daqifi.com/) since 2026-12-28.
 
 ## Allow it
 

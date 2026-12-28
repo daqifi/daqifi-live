@@ -1,6 +1,6 @@
 # Host the page
 
-**Status: a proposal. Nothing is deployed, and no account, address or DNS record was made for it.** The owner decides each step in "What the owner does".
+**Status: online since 2026-12-28.** The owner deployed commit 0daf451 to Cloudflare Workers, at `https://live.daqifi.com`. The owner does each release by hand.
 
 The page is one HTML file of about 175 KB. It needs a host that sends files over HTTPS with a few headers. It needs no server, no database and no account for visitors.
 
@@ -28,13 +28,16 @@ The build writes them to `dist/_headers`. `npm start` sends the same ones, so th
 | `Content-Security-Policy` | The browser runs only our script and sends nothing. The page has the same policy in itself. Only the header can stop other websites from showing the page in a frame. |
 | `Permissions-Policy: serial=(self)` | Only this address can ask for a board. |
 | `Referrer-Policy: no-referrer` | A link to `daqifi.com` does not say where the visitor came from. |
+| `Cache-Control` with `no-transform` | Cloudflare adds no script of its own to the page. See below. The other parts let the browser ask for a new version at each visit. |
 | `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` | Files keep their type, and other windows cannot reach into the page. |
 
 ## What the host can see
 
 Cloudflare sees the internet address and the browser of each visitor, as each web host does. It never sees a sample, a serial number or a file, because the page sends nothing (INV-040).
 
-Cloudflare can add its own script to a page, for example for statistics. The policy would block it and the console would show an error. Turn these off for `live.daqifi.com`: Web Analytics, Rocket Loader, Email Address Obfuscation and Bot Fight Mode. Some of them count for the whole domain, so ask who looks after the website first. `npm run check-host` finds a page that was changed on its way.
+Cloudflare can add its own scripts to a page. In the first release it added two: one looks for bots, and one is for Web Analytics. The policy of the page blocked both, so they did not run and sent nothing. The rest of the page was the one that was built, byte for byte.
+
+The header `Cache-Control: no-transform` tells Cloudflare to add nothing, for the [bot script](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) and for [Web Analytics](https://developers.cloudflare.com/web-analytics/faq/). The documentation of Cloudflare says so, and the first release with this header has to show it. It counts for this address only, so the settings of the rest of `daqifi.com` stay as they are. Cloudflare then also [does not compress](https://developers.cloudflare.com/speed/optimization/content/compression/) the page: a visit loads about 180 KB, and not 100 KB. `npm run check-host` finds a page that was changed on its way.
 
 ## Before the first release
 
@@ -52,20 +55,18 @@ These are questions for the owner. The [list of the first tests](try-a-board.md)
 1. Choose the Cloudflare account that has `daqifi.com`. Make no new one.
 2. Check out the commit to release, with a clean folder. Run `npm ci`, `npm run check`, `npm test` and `npm run test:browser`.
 3. Run `npm run build`, then `npx wrangler@4 deploy --dry-run`. It must say `Read 3 files`, and it changes nothing. Ignore the advice to install `cf`.
-4. Run `npx wrangler@4 deploy`. It asks you to sign in. The page is now stored at Cloudflare, but it has no address, because `wrangler.jsonc` gives it none.
-5. In the Cloudflare dashboard, open the Worker and add the custom domain `live.daqifi.com`. **This step makes the page public.**
-6. Run `npm run check-host -- https://live.daqifi.com/`. Each line must say `PASS`.
-7. Open the address in Chrome, start the demo, and connect a board.
-8. Correct the texts that say that nothing is published: `README.md`, [Intent](intent.md), [For administrators](administrators.md), the start of this page and the comment in `wrangler.jsonc`.
+4. Run `npx wrangler@4 deploy`. It asks you to sign in. If you have more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the one that has `daqifi.com`. **This step makes the page public**, because `wrangler.jsonc` has the address `live.daqifi.com`.
+5. Run `npm run check-host -- https://live.daqifi.com/`. Each line must say `PASS`.
+6. Open the address in Chrome, start the demo, and connect a board.
 
 Tag the commit as `v0.1.0`, so that each release has a name.
 
 ## A later release
 
-Do steps 2, 3, 4, 6 and 7. A page that is already open keeps its version until the visitor loads it again, so a release never ends a recording.
+Do steps 2 to 6. A page that is already open keeps its version until the visitor loads it again, so a release never ends a recording.
 
 Do this by hand at first. A release from GitHub needs a Cloudflare token in this repository. Add it when releases are frequent, with an approval by a person before each one.
 
 ## If a release is bad
 
-Run `npx wrangler@4 rollback`. Check out the older commit, run `npm ci` and `npm run build`, and do step 6. The check compares with the build on your computer. To take the page off the internet, remove the custom domain in the dashboard.
+Run `npx wrangler@4 rollback`. Check out the older commit, run `npm ci` and `npm run build`, and do step 5. The check compares with the build on your computer. To take the page off the internet, remove the custom domain in the dashboard.

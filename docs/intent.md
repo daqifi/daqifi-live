@@ -16,7 +16,7 @@ The page reads digital lines and never drives them. Digital outputs need their o
 
 ## Address
 
-The page will live at `https://live.daqifi.com`. The owner chose this address on 2026-12-23. Nothing is there yet.
+The page lives at `https://live.daqifi.com`. The owner chose this address on 2026-12-23, and published the page there on 2026-12-28.
 Browsers and school policies tie the permission for a board to the address. Do not move the page later, because a move asks everyone again.
 Keep other content off this address, because a permission for a board applies to every page on it.
 
