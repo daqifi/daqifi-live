@@ -3,7 +3,7 @@
 A web page that shows and records live signals from a [DAQiFi](https://daqifi.com/) Nyquist 1 over USB. There is nothing to install.
 A person without a board can try the same page with simulated signals.
 
-**The demo works, and the page has recorded from one real board, on a Mac, and on Windows and Linux in virtual machines.** Nobody has tried a board on a Chromebook. Nothing is published. The page will live at `live.daqifi.com`.
+**The demo works, and the page has recorded from one real board, on a Mac, and on Windows and Linux in virtual machines.** Nobody has tried a board on a Chromebook. It is online at [live.daqifi.com](https://live.daqifi.com/).
 
 ## Try the demo
 
@@ -34,7 +34,7 @@ The page has recorded from [one real board](docs/evidence.md#the-page-with-a-rea
 - [Intent](docs/intent.md): who needs this, what is in scope and how we will check the result.
 - [Event model](model/model.em): the behavior from start to end, in small slices.
 - [Slice specifications](model/slices/): the rules and failure cases of each slice.
-- [Hosting](docs/hosting.md): a proposal for `live.daqifi.com`, and what to do before a release. [For administrators](docs/administrators.md) explains the browser setting.
+- [Hosting](docs/hosting.md): how `live.daqifi.com` works, and how to release. [For administrators](docs/administrators.md) explains the browser setting.
 - [Evidence](docs/evidence.md): what the demo and a proof of concept showed, and what nobody has tested.
 
 ![A visitor tries the demo. An experimenter connects a board, chooses analog inputs and digital lines, records, saves the recording and releases the board. A recording survives a lost connection. A full recording stops by itself.](model/model.svg)

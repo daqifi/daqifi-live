@@ -36,6 +36,8 @@ await writeFile('dist/index.html', html);
 await writeFile('dist/_headers', `${[
   '/*', `Content-Security-Policy: ${policy}; frame-ancestors 'none'`, 'Permissions-Policy: serial=(self)', 'Referrer-Policy: no-referrer',
   'X-Content-Type-Options: nosniff', 'Cross-Origin-Opener-Policy: same-origin',
+  // Without no-transform, Cloudflare adds its own scripts to the page. The policy blocks them, but they do not belong here.
+  'Cache-Control: public, max-age=0, must-revalidate, no-transform',
 ].join('\n  ')}\n`);
 const license = async (name, path) => `${name}\n\n${(await readFile(path, 'utf8')).trim()}\n`;
 await writeFile('dist/licenses.txt', (await Promise.all([

@@ -1,8 +1,9 @@
 {
-  // The host of the page: files only, with no script on the server. docs/hosting.md has the plan. Nothing is deployed yet.
+  // The host of the page: files only, with no script on the server. docs/hosting.md has the plan. A deploy is public at once.
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "daqifi-live",
   "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "live.daqifi.com", "custom_domain": true }],
   "assets": { "directory": "./dist", "not_found_handling": "none" },
   // No second address: browsers tie the permission for a board to the address, and these would be public too.
   "workers_dev": false,
