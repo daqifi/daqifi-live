@@ -125,6 +125,7 @@ export class Recording {
     const short = count !== channels;
     if (short && (count === 0 ? !hasDigital || mask !== 0 : bits(mask) !== count || mask >>> channels !== 0)) return false;
     if (count === 0 && !hasDigital) return false;
+    if (sample.ticks === 0) return false; // the board sends 1 for a stamp of 0, so these bytes have no stamp
     for (let i = 0; i < count; i++) if (values[i] < 0 || values[i] >= this.setup.adcCodes) return false;
     if (this.ended) {
       this.late++;
