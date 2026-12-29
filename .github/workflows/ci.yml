@@ -25,9 +25,9 @@ jobs:
           git diff --exit-code -- model/model.svg
           em_cli coverage model/model.em --tests tests --include-ready --strict
 
-  page:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # The first run without stored packages can take long.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,24 +39,61 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - name: Test the page in Chrome
-        run: npm run test:browser
-      # Firefox and WebKit need 140 MB of Ubuntu packages. On a slow day the mirror took longer than the whole job may take.
+
+  # The browsers are independent, so they run at the same time.
+  browser:
+    name: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # The first run without stored packages can take long.
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox, webkit] # webkit is the engine of Safari
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # The runner has Chrome. The others need up to 140 MB of Ubuntu packages, and on a slow day the mirror
+      # took longer than the whole job may take.
       - name: Keep the Ubuntu packages between runs
+        if: matrix.browser != 'chrome'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-packages
-          key: apt-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: apt-${{ runner.os }}-
-      - name: Install Firefox and WebKit
+          key: apt-${{ matrix.browser }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: apt-${{ matrix.browser }}-${{ runner.os }}-
+      - name: Install the browser
+        if: matrix.browser != 'chrome'
+        env:
+          BROWSER: ${{ matrix.browser }}
         run: |
           mkdir -p ~/apt-packages/partial
           echo "Dir::Cache::archives \"$HOME/apt-packages\";" | sudo tee /etc/apt/apt.conf.d/99-packages
-          npx playwright-core install --with-deps firefox webkit
+          npx playwright-core install --with-deps "$BROWSER"
           # apt writes as root, and the cache is saved without root.
           sudo rm -rf ~/apt-packages/partial ~/apt-packages/lock
           sudo chown -R "$USER" ~/apt-packages
-      - name: Test the page in Firefox and in WebKit, the engine of Safari
+      - name: Test the page
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npm run test:browser
+
+  # The branch rules ask for a check with this name.
+  page:
+    if: always()
+    needs: [unit, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Each job must have passed
+        env:
+          UNIT: ${{ needs.unit.result }}
+          BROWSER: ${{ needs.browser.result }}
         run: |
-          BROWSER=firefox npm run test:browser
-          BROWSER=webkit npm run test:browser
+          echo "unit: $UNIT, browsers: $BROWSER"
+          [ "$UNIT" = success ] && [ "$BROWSER" = success ]
