@@ -600,6 +600,26 @@ test('the page', { concurrency }, async (suite) => {
     await page.waitForFunction(() => document.querySelector('#reading')!.textContent === '');
   });
 
+  void t.test('INV-085: a second finger neither moves the window nor the reading line', async (t) => {
+    const page = await openDemo(t, { viewport: { width: 360, height: 780 }, touch: true });
+    await recorded(page, 7000);
+    const box = (await page.locator('#plot').boundingBox())!;
+    const fingers = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...at: number[]): Promise<unknown> => fingers.send(
+      'Input.dispatchTouchEvent', { type, touchPoints: at.map((x, id) => ({ id, x: box.x + x, y: box.y + 60 })) },
+    );
+    await touch('touchStart', 200);
+    await touch('touchStart', 200, 20);
+    await touch('touchMove', 201, 20);
+    await touch('touchMove', 202, 60);
+    assert.equal(await page.isVisible('#live'), false);
+    // The second finger leaves. The first one still drags, from where it began.
+    await touch('touchMove', 250);
+    await page.waitForSelector('#live:visible');
+    await touch('touchEnd');
+    assert.equal(await page.locator('#gutter .range').first().textContent(), '');
+  }, engine !== 'chrome' && 'Playwright moves two fingers only through the tools of Chrome');
+
   void t.test('INV-084: the way back to live and a message cover no control and no signal', async (t) => {
     for (const viewport of [{ width: 384, height: 636 }, { width: 748, height: 241 }]) {
       const page = await openDemo(t, { viewport, touch: true });
