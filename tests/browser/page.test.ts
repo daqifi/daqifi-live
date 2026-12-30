@@ -169,7 +169,7 @@ test('the page', { concurrency }, async (suite) => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways');
       await page.click('#run');
       await page.waitForSelector('#lesson-answer:enabled', { timeout: 20_000 });
-      await page.fill('#lesson-answer', '20');
+      await page.fill('#lesson-answer', '0.68');
       await page.click('#lesson-check');
       await page.waitForFunction(() => document.querySelector('#lesson-feedback')!.textContent!.startsWith('Right'));
     }
