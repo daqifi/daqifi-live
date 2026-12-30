@@ -439,6 +439,20 @@ test('the page', { concurrency }, async (suite) => {
     assert.equal(await page.locator('#dialog').isVisible(), false);
   });
 
+  void t.test('a click counts, also when the page is drawn again before the button comes up', async (t) => {
+    const page = await openDemo(t);
+    const clickWhileDrawing = async (id: string): Promise<void> => {
+      await page.hover(`${id}:enabled`);
+      await page.mouse.down();
+      await page.evaluate(() => document.querySelector('#rate')!.dispatchEvent(new Event('change')));
+      await page.mouse.up();
+    };
+    await clickWhileDrawing('#run');
+    await page.waitForSelector('#save:enabled');
+    await clickWhileDrawing('#leave');
+    await page.waitForSelector('#welcome:visible');
+  });
+
   void t.test('INV-051: a stop by the person needs no reason', async (t) => {
     const page = await openDemo(t);
     await recorded(page, 300);
