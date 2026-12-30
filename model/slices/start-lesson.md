@@ -34,7 +34,7 @@ A student wants to learn how to measure, with or without a board. A teacher want
 | --- | --- | --- |
 | `?lesson=sample-rate` | A wave of 9 Hz at 1,000, 10 and 50 samples a second | `AI0` |
 | `?lesson=divider` | The voltage between two resistors, and an unknown resistor | `AI0`, `AI1` |
-| `?lesson=noise` | The scatter of samples and of averages, and the hum of the mains | `AI0`, `AI1` |
+| `?lesson=noise` | The scatter of samples and of averages, and an offset | `AI0`, `AI1` |
 
 ## Circuits
 
@@ -44,4 +44,4 @@ An input of a Nyquist 1 is like a resistor of 20 kΩ to ground. On 2026-12-29, 5
 
 - [ ] Has a teacher read the lessons, and done them with students?
 - [ ] Has someone built the three circuits on a real board? The board has no analog output, so the first lesson needs a signal generator.
-- [ ] Does a loose wire pick up enough hum? With 20 kΩ to ground at the input, it can be too little for the last step of the noise lesson.
+- [x] Does an open input pick up enough hum for a lesson? No. On a real board (2026-12-30), 60 Hz was not above the noise. The noise lesson shows an offset instead.

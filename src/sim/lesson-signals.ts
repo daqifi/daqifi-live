@@ -33,8 +33,9 @@ function circuit(lesson: LessonId, ohms: number): Signal[] {
       ];
     case 'noise':
       return [
-        { name: 'Battery', volts: (_, n) => 1.52 + 0.02 * bell(n) },
-        { name: 'Loose wire', volts: (t, n) => 1.2 + 0.25 * Math.sin(TAU * 60 * t) + 0.02 * bell(n) },
+        // As on a free input of a real Nyquist 1 on 2026-12-30: a mean of 15.7 mV, a scatter of 0.68 mV, and no hum.
+        { name: 'Battery', volts: (_, n) => 1.52 + 0.0006 * bell(n) },
+        { name: 'Nothing connected', volts: (_, n) => 0.0157 + 0.0006 * bell(n) },
       ];
   }
 }

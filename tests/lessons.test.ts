@@ -75,20 +75,19 @@ test('lessons', { concurrency: true }, async (t) => {
     assert.equal(checkAnswer(steps[3], '10', unknown), 'wrong');
   });
 
-  it('INV-092: averages of 100 samples have a tenth of the noise, and 17 samples remove a hum of 60 Hz', async () => {
+  it('INV-092: averages of 100 samples have a tenth of the noise, and the same offset', async () => {
     const { steps } = lesson('noise');
     const recording = await record('noise', 1000, 5);
+    assert.equal(checkAnswer(steps[0], '0.68', recording), 'right');
+    assert.equal(checkAnswer(steps[0], '0', recording), 'wrong');
     const ratio = steps[1].question.expected(recording)!;
     assert.ok(ratio > 7.5 && ratio < 13, String(ratio));
-    const hum = new Map(scatterOfAverages(recording, 1).map(({ length, volts }) => [length, volts!]));
-    assert.ok(hum.get(17)! < hum.get(25)! / 3);
-    assert.equal(checkAnswer(steps[2], '17', recording), 'right');
-    assert.equal(checkAnswer(steps[2], '25', recording), 'wrong');
-  });
-
-  it('INV-092: where the mains have 50 Hz, 20 samples are right', async () => {
-    const hum: Signal = { name: '', volts: (t) => 1.2 + 0.25 * Math.sin(2 * Math.PI * 50 * t) };
-    assert.equal(checkAnswer(lesson('noise').steps[2], '20', await record('noise', 1000, 5, { wiring: [hum, hum] })), 'right');
+    for (const channel of [0, 1]) {
+      const left = scatterOfAverages(recording, channel).map(({ volts }) => volts!);
+      assert.ok(left.every((volts, i) => i === 0 || volts < left[i - 1]), left.join());
+    }
+    assert.equal(checkAnswer(steps[2], '16', recording), 'right');
+    assert.equal(checkAnswer(steps[2], '0', recording), 'wrong');
   });
 
   it('INV-095: numbers can have a comma, and a word is no wrong answer', () => {

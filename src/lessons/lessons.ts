@@ -46,7 +46,7 @@ export interface Lesson {
 }
 
 /** The lengths of the averages that the noise lesson compares, in samples. */
-export const AVERAGES = [1, 10, 17, 20, 25, 100] as const;
+export const AVERAGES = [1, 4, 16, 64, 100] as const;
 /** An input of a Nyquist 1 is like this resistor to ground. */
 const INPUT_KOHM = 20;
 /** How much of the recording the lesson looks at, in seconds. */
@@ -219,10 +219,10 @@ export const lessons: readonly Lesson[] = [
   {
     id: 'noise',
     title: 'Noise',
-    summary: 'See how averages make a measurement steadier, and which ones remove the hum of the mains.',
+    summary: 'See how averages make a measurement steadier, and which error they can’t correct.',
     analog: 0b11,
-    simulated: 'A battery is on AI0. A long wire that ends nowhere is on AI1.',
-    own: 'You need an AA battery and a loose wire of about 1 m. Connect the + of the battery to AI0 and its − to ground. Connect one end of the wire to AI1 and leave the other end free. It must touch nothing.',
+    simulated: 'A battery is on AI0. Nothing is connected to AI1.',
+    own: 'You need an AA battery in a holder. Connect its + to AI0 and its − to ground. Connect nothing to AI1.',
     ohms: 0,
     steps: [
       {
@@ -235,8 +235,8 @@ export const lessons: readonly Lesson[] = [
           text: 'The first row of the table shows the scatter of single samples. How large is it?',
           unit: 'mV',
           expected: (recording) => inMillivolts(scatter(volts(recording, 0))),
-          within: (expected) => Math.max(1, expected * 0.2),
-          decimals: 1,
+          within: (expected) => Math.max(0.05, expected * 0.2),
+          decimals: 2,
           hint: 'Read the row for 1 sample.',
           after: 'The scatter is the standard deviation. If the noise is random, about two of three samples are no further than this from the mean.',
         },
@@ -263,24 +263,19 @@ export const lessons: readonly Lesson[] = [
         },
       },
       {
-        title: 'Hum is not random',
-        text: ['The table now shows AI1, the loose wire. It picks up the mains from the cables in the walls. Set the time shown to 1 s to see the waves.'],
+        title: 'What an average can’t correct',
+        text: ['The table now shows AI1. Nothing is connected to it, and the board holds a free input at 0 V. Look at the number next to AI1, and at the scatter of the averages.'],
         hz: 1000,
         seconds: 5,
         averagesOf: 1,
         question: {
-          text: 'Which length works best, apart from 100 samples?',
-          unit: 'samples',
-          expected: (recording) => {
-            if (!recording) return null;
-            const table = scatterOfAverages(recording, 1).filter(({ length }) => length !== 1 && length !== 100);
-            if (table.some((row) => row.volts === null)) return null;
-            return table.reduce((best, row) => (row.volts! < best.volts! ? row : best)).length;
-          },
-          within: exactly,
-          decimals: 0,
-          hint: 'Look for the smallest scatter in the rows for 10, 17, 20 and 25.',
-          after: 'More samples are not always better. At 1,000 Hz, 17 samples take 17 ms, and that is one full wave of 60 Hz. Its upper half cancels its lower half. Where the mains have 50 Hz, one wave takes 20 ms. An average over 0.1 s holds only full waves of both.',
+          text: 'What does AI1 show?',
+          unit: 'mV',
+          expected: (recording) => inMillivolts(mean(volts(recording, 1))),
+          within: () => 2,
+          decimals: 1,
+          hint: 'Read the number next to AI1. 1 V is 1,000 mV, so 0.010 V is 10 mV.',
+          after: '0 mV would be right. The difference is an offset: each sample has the same error, so the average has it too. An average makes a measurement steadier, but not more correct. To correct an offset, measure a voltage that you know, such as 0 V, and subtract the difference.',
         },
       },
     ],

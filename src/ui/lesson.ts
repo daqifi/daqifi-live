@@ -25,7 +25,7 @@ export class LessonPanel {
   private step = 0;
   private answered = false;
   private wrong = 0;
-  private average: number = 10;
+  private average: number = 16;
   private state: LessonState = { recording: null, running: false, simulated: true };
   private readonly onSwap: (lesson: LessonId, ohms: number) => void;
 
@@ -185,7 +185,7 @@ export class LessonPanel {
     const table = recording ? scatterOfAverages(recording, channel) : [];
     for (const [i, row] of rows.entries()) {
       const volts = table[i]?.volts ?? null;
-      setText(row.lastElementChild!, volts === null ? '–' : `${(volts * 1000).toFixed(1)} mV`);
+      setText(row.lastElementChild!, volts === null ? '–' : `${(volts * 1000).toFixed(volts < 0.01 ? 2 : 1)} mV`);
     }
     drawAverages($<HTMLCanvasElement>('lesson-plot'), recording ? lastVolts(recording, channel, PICTURE_SECONDS).volts : [], this.average);
   }
