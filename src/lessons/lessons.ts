@@ -47,6 +47,8 @@ export interface Lesson {
 
 /** The lengths of the averages that the noise lesson compares, in samples. */
 export const AVERAGES = [1, 10, 17, 20, 25, 100] as const;
+/** An input of a Nyquist 1 is like this resistor to ground. */
+const INPUT_KOHM = 20;
 /** How much of the recording the lesson looks at, in seconds. */
 const LOOK = 5;
 
@@ -155,7 +157,7 @@ export const lessons: readonly Lesson[] = [
           within: () => 0.1,
           decimals: 2,
           hint: 'Read the number next to AI1.',
-          after: 'The same current goes through both resistors, and they are equal. So each one takes about half of the voltage. AI1 is a little lower than half, because the input of the board also takes some current. It is like a third resistor of 20 kΩ beside R2.',
+          after: 'Without the board, the same current goes through both resistors, and they are equal. So each one takes half of the voltage. With the board, AI1 is a little lower than half, because the input takes a part of the current. It is like a third resistor of 20 kΩ beside R2.',
         },
       },
       {
@@ -201,12 +203,15 @@ export const lessons: readonly Lesson[] = [
           expected: (recording) => {
             const supply = mean(volts(recording, 0, 0.5));
             const middle = mean(volts(recording, 1, 0.5));
-            return supply === null || middle === null || supply - middle < 0.05 ? null : middle / (supply - middle);
+            if (supply === null || middle === null || supply - middle < 0.05) return null;
+            const both = middle / (supply - middle); // R2 with the input beside it
+            return both < INPUT_KOHM ? (INPUT_KOHM * both) / (INPUT_KOHM - both) : null;
           },
-          within: share(0.07),
+          // Up to 2.2 kΩ, the formula of this step gives at most 10 % less, because it leaves the input out.
+          within: share(0.12),
           decimals: 2,
           hint: 'Read AI0 and AI1. Subtract them first, then divide AI1 by the result, and multiply by 1 kΩ.',
-          after: 'You have just measured a resistance with a board that measures only voltages. The label can say up to 11 % more, because the 20 kΩ of the input are beside R2. The larger R2 is, the more that matters. Many sensors for temperature and light work like this: their resistance changes, and a divider makes a voltage of it.',
+          after: 'You have just measured a resistance with a board that measures only voltages. The formula gives a little less than the resistor has, 10 % less at 2.2 kΩ, because the 20 kΩ of the input are beside R2. This answer counts them. Many sensors for temperature and light work like this: their resistance changes, and a divider makes a voltage of it.',
         },
       },
     ],

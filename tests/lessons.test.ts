@@ -64,7 +64,14 @@ test('lessons', { concurrency: true }, async (t) => {
     assert.equal(checkAnswer(steps[1], '1.58', equal), 'right');
     assert.equal(checkAnswer(steps[1], '2.46', equal), 'wrong');
     assert.equal(checkAnswer(steps[2], '1.58', small), 'right');
-    assert.equal(answerText(steps[3], unknown), '1.98 kΩ');
+    assert.equal(answerText(steps[3], unknown), '2.2 kΩ');
+    assert.equal(checkAnswer(steps[3], '2.2', unknown), 'right');
+    assert.equal(checkAnswer(steps[3], '1.98', unknown), 'right'); // the formula, without the input
+    assert.equal(checkAnswer(steps[3], '1.5', unknown), 'wrong');
+    const other = await record('divider', 1000, 1, { ohms: 1500 });
+    for (const answer of ['1.5', '1.4']) assert.equal(checkAnswer(steps[3], answer, other), 'right');
+    const open = await record('divider', 1000, 1, { ohms: 1e9 });
+    assert.notEqual(checkAnswer(steps[3], '2.2', open), 'right');
     assert.equal(checkAnswer(steps[3], '10', unknown), 'wrong');
   });
 
