@@ -1,8 +1,9 @@
 // Tries the code of this page on a real Nyquist 1, without a browser. See docs/try-a-board.md.
 //   npm run try-board                        lists the ports and opens none
-//   npm run try-board -- /dev/cu.usbmodem1101 [--seconds 10] [--allow-sd-off]
+//   npm run try-board -- /dev/cu.usbmodem1101 [--seconds 10] [--allow-sd-off] [--results folder]
 // It stops before it changes anything if the board is busy. It never writes to the SD card or deletes from it.
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { findStreamAnswer, Scpi, STREAM_QUESTION } from '../src/protocol/scpi.ts';
 import type { Choice } from '../src/session/inputs.ts';
@@ -16,7 +17,7 @@ import { TtyTransport } from './tty.ts';
 
 const { values: options, positionals: [path] } = parseArgs({
   allowPositionals: true,
-  options: { seconds: { type: 'string', default: '10' }, 'allow-sd-off': { type: 'boolean', default: false } },
+  options: { seconds: { type: 'string', default: '10' }, 'allow-sd-off': { type: 'boolean', default: false }, results: { type: 'string' } },
 });
 if (!path) {
   // It opens none by itself: another device can have such a name too.
@@ -192,16 +193,17 @@ if (Object.keys(before).length > 0 && !lost) {
 }
 
 if (Object.keys(before).length > 0) {
-  const folder = new URL('results/', import.meta.url);
+  const folder = options.results ?? join(import.meta.dirname, 'results');
   const name = `board-${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}`;
+  const shown = options.results ?? 'bench/results';
   mkdirSync(folder, { recursive: true });
-  writeFileSync(new URL(`${name}.json`, folder), `${JSON.stringify({ seconds, stopped, results, settings: before }, null, 2)}\n`);
-  console.log(`\nSaved in bench/results/${name}.json`);
+  writeFileSync(join(folder, `${name}.json`), `${JSON.stringify({ seconds, stopped, results, settings: before }, null, 2)}\n`);
+  console.log(`\nSaved in ${shown}/${name}.json`);
   const bytes = Buffer.concat(samples);
   if (serial !== '' && bytes.includes(serial)) check('the samples hold no serial number', false, 'they were not saved');
   else if (bytes.length > 0) {
-    writeFileSync(new URL(`${name}-samples.bin`, folder), bytes);
-    console.log(`Saved in bench/results/${name}-samples.bin. Neither file holds the serial number.`);
+    writeFileSync(join(folder, `${name}-samples.bin`), bytes);
+    console.log(`Saved in ${shown}/${name}-samples.bin. Neither file holds the serial number.`);
   }
 }
 const passed = results.filter((one) => one.passed).length;

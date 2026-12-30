@@ -65,11 +65,14 @@ export class TimeWindow {
     let drag: { x: number; end: number; moved: boolean } | null = null;
     /** The keys moved the reading line last. A pointer that leaves then does not take it away. */
     let byKeys = false;
+    // Only the first finger counts. A second one would else take over the drag, and the window would jump.
     plot.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary) return;
       drag = { x: event.offsetX, end: view.end, moved: false };
       plot.setPointerCapture(event.pointerId);
     });
     plot.addEventListener('pointermove', (event) => {
+      if (!event.isPrimary) return;
       if (!drag) {
         this.reading = Math.min(chart.plotWidth, event.offsetX);
         byKeys = false;
@@ -80,6 +83,7 @@ export class TimeWindow {
       }
     });
     plot.addEventListener('pointerup', (event) => {
+      if (!event.isPrimary) return;
       // A finger cannot point without a touch, so a tap puts the reading line there. A second tap on the line takes it away.
       if (event.pointerType === 'touch' && drag && !drag.moved) {
         const x = Math.min(chart.plotWidth, event.offsetX);
@@ -89,8 +93,8 @@ export class TimeWindow {
       }
       drag = null;
     });
-    plot.addEventListener('pointercancel', () => {
-      drag = null;
+    plot.addEventListener('pointercancel', (event) => {
+      if (event.isPrimary) drag = null;
     });
     plot.addEventListener('pointerleave', (event) => {
       if (!byKeys && event.pointerType !== 'touch') this.reading = null; // a finger leaves after each tap
