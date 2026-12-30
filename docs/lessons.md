@@ -15,9 +15,11 @@ Three lessons run at [live.daqifi.com](https://live.daqifi.com/), each about 10 
 | Lesson | For each board |
 | --- | --- |
 | Sample rate | A signal generator with a sine wave between 1 V and 4 V |
-| Voltage divider | A breadboard, wires, two resistors of 10 kΩ, one of 4.7 kΩ and one without a label, between 1 kΩ and 100 kΩ |
+| Voltage divider | A breadboard, wires, two resistors of 1 kΩ, one of 470 Ω and one without a label, between 220 Ω and 2.2 kΩ |
 | Noise | An AA battery in a holder and a loose wire of about 1 m |
 
 Never give an input less than 0 V or more than 5 V. Never connect +5 V to ground without a resistor between them. The [pins](try-a-board.md#part-2-the-page) are in the guide for a real board.
+
+Keep the resistors of the divider this small. An input of a Nyquist 1 is like a resistor of 20 kΩ to ground, and it changes the voltage between large resistors. With two of 10 kΩ, the board shows 2.0 V and not 2.5 V.
 
 Nobody has done these lessons with a real board or a class yet. In a room with little hum, the last step of the noise lesson can have another result than 17 or 20 samples.

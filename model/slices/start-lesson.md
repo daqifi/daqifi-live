@@ -36,7 +36,12 @@ A student wants to learn how to measure, with or without a board. A teacher want
 | `?lesson=divider` | The voltage between two resistors, and an unknown resistor | `AI0`, `AI1` |
 | `?lesson=noise` | The scatter of samples and of averages, and the hum of the mains | `AI0`, `AI1` |
 
+## Circuits
+
+An input of a Nyquist 1 is like a resistor of 20 kΩ to ground. On 2026-12-29, 5.02 V through 9.85 kΩ gave 3.33 V on a real board. So the divider has resistors of 2.2 kΩ and less, and the simulated board counts the load in. With two resistors of 10 kΩ, the student would see 2.0 V where the rule says 2.5 V.
+
 ## Open Questions
 
 - [ ] Has a teacher read the lessons, and done them with students?
 - [ ] Has someone built the three circuits on a real board? The board has no analog output, so the first lesson needs a signal generator.
+- [ ] Does a loose wire pick up enough hum? With 20 kΩ to ground at the input, it can be too little for the last step of the noise lesson.

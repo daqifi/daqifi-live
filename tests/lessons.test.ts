@@ -11,7 +11,7 @@ import { TestLink } from './link.ts';
 const lesson = (id: LessonId): Lesson => findLesson(id)!;
 
 /** Records the circuit of a lesson, as the page does. */
-async function record(id: LessonId, hz: number, seconds: number, { ohms = 10_000, wiring, analog = lesson(id).analog }: { ohms?: number; wiring?: Signal[]; analog?: number } = {}): Promise<Recording> {
+async function record(id: LessonId, hz: number, seconds: number, { ohms = 1000, wiring, analog = lesson(id).analog }: { ohms?: number; wiring?: Signal[]; analog?: number } = {}): Promise<Recording> {
   const board = new SimulatedBoard();
   board.wiring = wiring ?? lessonSignals(id, ohms);
   const session = new Session(new TestLink(board, 'simulated'), { limitBytes: 64 * 1024 * 1024 });
@@ -58,12 +58,13 @@ test('lessons', { concurrency: true }, async (t) => {
 
   it('INV-092, INV-094: the divider gives half, a predicted voltage and the unknown resistor', async () => {
     const { steps } = lesson('divider');
-    const [equal, small, unknown] = await Promise.all([10_000, 4700, 22_000].map((ohms) => record('divider', 1000, 1, { ohms })));
+    const [equal, small, unknown] = await Promise.all([1000, 470, 2200].map((ohms) => record('divider', 1000, 1, { ohms })));
+    assert.equal(answerText(steps[0], equal)!.slice(0, 3), '2.4'); // half would be 2.465: the input is like 20 kΩ beside R2
     assert.equal(checkAnswer(steps[0], '2.46', equal), 'right');
     assert.equal(checkAnswer(steps[1], '1.58', equal), 'right');
     assert.equal(checkAnswer(steps[1], '2.46', equal), 'wrong');
     assert.equal(checkAnswer(steps[2], '1.58', small), 'right');
-    assert.equal(answerText(steps[3], unknown), '22 kΩ');
+    assert.equal(answerText(steps[3], unknown), '1.98 kΩ');
     assert.equal(checkAnswer(steps[3], '10', unknown), 'wrong');
   });
 
@@ -112,9 +113,9 @@ test('lessons', { concurrency: true }, async (t) => {
     assert.equal(missing(divider.steps[1], divider, recording, true), 'Select Stop. Choose AI0 and AI1 on the left, and select Start.');
 
     const both = await record('divider', 1000, 1);
-    assert.equal(missing(divider.steps[2], divider, both, true, 10_000), 'Select Swap R2 for 4.7 kΩ.');
-    assert.equal(missing(divider.steps[2], divider, both, false, 4700), 'Select Start, so that the page sees the voltage of this moment.');
-    assert.equal(missing(divider.steps[2], divider, both, true, 4700), null);
+    assert.equal(missing(divider.steps[2], divider, both, true, 1000), 'Select Swap R2 for 470 Ω.');
+    assert.equal(missing(divider.steps[2], divider, both, false, 470), 'Select Start, so that the page sees the voltage of this moment.');
+    assert.equal(missing(divider.steps[2], divider, both, true, 470), null);
     assert.equal(missing(divider.steps[2], divider, both, true, null), null); // a real board can't tell
   });
 

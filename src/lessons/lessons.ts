@@ -140,14 +140,14 @@ export const lessons: readonly Lesson[] = [
     summary: 'Predict the voltage between two resistors, measure it, and find an unknown resistor.',
     analog: 0b11,
     simulated: 'Two resistors, R1 and R2, are in a row from +5 V to ground. AI0 measures the supply, and AI1 the point between the resistors.',
-    own: 'You need two resistors of 10 kΩ, one of 4.7 kΩ and one that someone else picks for you, between 1 kΩ and 100 kΩ. Connect R1 (10 kΩ) from +5 V to a free row of the breadboard, and R2 (10 kΩ) from that row to ground. Connect AI0 to +5 V and AI1 to the row between them. Never connect +5 V to ground without a resistor.',
-    ohms: 10_000,
+    own: 'You need two resistors of 1 kΩ, one of 470 Ω and one that someone else picks for you, between 220 Ω and 2.2 kΩ. Connect R1 (1 kΩ) from +5 V to a free row of the breadboard, and R2 (1 kΩ) from that row to ground. Connect AI0 to +5 V and AI1 to the row between them. Never connect +5 V to ground without a resistor.',
+    ohms: 1000,
     steps: [
       {
         title: 'Two equal resistors',
-        text: ['R1 and R2 both have 10 kΩ. Select Start. The supply on AI0 is close to 5 V.'],
+        text: ['R1 and R2 both have 1 kΩ. Select Start. The supply on AI0 is close to 5 V.'],
         seconds: 1,
-        swap: { ohms: 10_000, button: 'Put 10 kΩ back', byHand: 'R2 must be the 10 kΩ resistor.' },
+        swap: { ohms: 1000, button: 'Put 1 kΩ back', byHand: 'R2 must be the 1 kΩ resistor.' },
         question: {
           text: 'What is the voltage on AI1?',
           unit: 'V',
@@ -155,23 +155,23 @@ export const lessons: readonly Lesson[] = [
           within: () => 0.1,
           decimals: 2,
           hint: 'Read the number next to AI1.',
-          after: 'The same current goes through both resistors, and they are equal. So each one takes half of the voltage.',
+          after: 'The same current goes through both resistors, and they are equal. So each one takes about half of the voltage. AI1 is a little lower than half, because the input of the board also takes some current. It is like a third resistor of 20 kΩ beside R2.',
         },
       },
       {
         title: 'Predict before you measure',
-        text: ['Each resistor takes a share of the voltage that fits its resistance: AI1 = AI0 × R2 ÷ (R1 + R2).', 'You will swap R2 for one of 4.7 kΩ. Do the calculation first.'],
+        text: ['Each resistor takes a share of the voltage that fits its resistance: AI1 = AI0 × R2 ÷ (R1 + R2).', 'You will swap R2 for one of 470 Ω. Do the calculation first.'],
         seconds: 1,
         question: {
-          text: 'What will AI1 show with R2 = 4.7 kΩ?',
+          text: 'What will AI1 show with R2 = 470 Ω?',
           unit: 'V',
           expected: (recording) => {
             const supply = mean(volts(recording, 0, 0.5));
-            return supply === null ? null : (supply * 4.7) / 14.7;
+            return supply === null ? null : (supply * 470) / 1470;
           },
           within: () => 0.05,
           decimals: 2,
-          hint: 'R1 + R2 is 14.7 kΩ. Divide 4.7 by 14.7 and multiply by the voltage on AI0.',
+          hint: 'R1 + R2 is 1,470 Ω. Divide 470 by 1,470 and multiply by the voltage on AI0.',
           after: 'Good. Now see if the circuit agrees.',
         },
       },
@@ -179,7 +179,7 @@ export const lessons: readonly Lesson[] = [
         title: 'Measure it',
         text: ['Swap the resistor and watch AI1 while the recording runs.'],
         seconds: 1,
-        swap: { ohms: 4700, button: 'Swap R2 for 4.7 kΩ', byHand: 'Swap R2 for the resistor of 4.7 kΩ now.' },
+        swap: { ohms: 470, button: 'Swap R2 for 470 Ω', byHand: 'Swap R2 for the resistor of 470 Ω now.' },
         question: {
           text: 'What is the voltage on AI1 now?',
           unit: 'V',
@@ -187,26 +187,26 @@ export const lessons: readonly Lesson[] = [
           within: () => 0.05,
           decimals: 2,
           hint: 'Read the number next to AI1 while the recording runs.',
-          after: 'With real resistors, a small difference from your prediction is normal. Most of them may be 1 % or 5 % off.',
+          after: 'A small difference from your prediction is normal. Most resistors may be 1 % or 5 % off, and the input takes a little current too.',
         },
       },
       {
         title: 'Find the unknown resistor',
         text: ['Now a resistor without a label is in the place of R2. The formula also works the other way round: R2 = R1 × AI1 ÷ (AI0 − AI1).'],
         seconds: 1,
-        swap: { ohms: 22_000, button: 'Swap R2 for the unknown one', byHand: 'Swap R2 for the resistor that someone picked for you.' },
+        swap: { ohms: 2200, button: 'Swap R2 for the unknown one', byHand: 'Swap R2 for the resistor that someone picked for you.' },
         question: {
           text: 'How large is it?',
           unit: 'kΩ',
           expected: (recording) => {
             const supply = mean(volts(recording, 0, 0.5));
             const middle = mean(volts(recording, 1, 0.5));
-            return supply === null || middle === null || supply - middle < 0.05 ? null : (10 * middle) / (supply - middle);
+            return supply === null || middle === null || supply - middle < 0.05 ? null : middle / (supply - middle);
           },
           within: share(0.07),
-          decimals: 1,
-          hint: 'Read AI0 and AI1. Subtract them first, then divide AI1 by the result, and multiply by 10 kΩ.',
-          after: 'You have just measured a resistance with a board that measures only voltages. Many sensors for temperature and light work like this: their resistance changes, and a divider makes a voltage of it.',
+          decimals: 2,
+          hint: 'Read AI0 and AI1. Subtract them first, then divide AI1 by the result, and multiply by 1 kΩ.',
+          after: 'You have just measured a resistance with a board that measures only voltages. The label can say up to 11 % more, because the 20 kΩ of the input are beside R2. The larger R2 is, the more that matters. Many sensors for temperature and light work like this: their resistance changes, and a divider makes a voltage of it.',
         },
       },
     ],

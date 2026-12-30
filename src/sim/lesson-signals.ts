@@ -4,7 +4,15 @@ import { type Noise, type Signal, analogSignals } from './signals.ts';
 const TAU = Math.PI * 2;
 /** A USB supply is rarely 5 V exactly. */
 const SUPPLY = 4.93;
-const R1 = 10_000;
+const R1 = 1000;
+/** An input of a Nyquist 1 is like a resistor to ground. Measured on 2026-12-29: 5.02 V through 9.85 kΩ gave 3.33 V. */
+const INPUT = 20_000;
+
+/** The voltage between R1 and R2, with the input beside R2. */
+function divided(r2: number): number {
+  const beside = (r2 * INPUT) / (r2 + INPUT);
+  return (SUPPLY * beside) / (R1 + beside);
+}
 
 /** Noise with a bell curve and a standard deviation of 1: eight even numbers together come close enough. */
 function bell(n: Noise): number {
@@ -21,7 +29,7 @@ function circuit(lesson: LessonId, ohms: number): Signal[] {
     case 'divider':
       return [
         { name: 'Supply', volts: (_, n) => SUPPLY + 0.003 * n.next() },
-        { name: 'Between R1 and R2', volts: (_, n) => (SUPPLY * ohms) / (R1 + ohms) + 0.003 * n.next() },
+        { name: 'Between R1 and R2', volts: (_, n) => divided(ohms) + 0.003 * n.next() },
       ];
     case 'noise':
       return [

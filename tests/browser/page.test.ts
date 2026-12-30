@@ -129,12 +129,12 @@ test('the page', { concurrency }, async (suite) => {
     assert.match(await text('feedback'), /^Not yet\. Read the number/);
     await page.fill('#lesson-answer', '2.46');
     await page.keyboard.press('Enter');
-    assert.match(await text('feedback'), /^Right\. This recording gives 2\.4\d V\./);
+    assert.match(await text('feedback'), /^Right\. This recording gives 2\.4\d? V\./);
 
     await page.click('#lesson-next');
     await page.click('#lesson-next'); // without an answer
     assert.equal(await text('count'), 'Step 3 of 4');
-    assert.equal(await text('missing'), 'Select Swap R2 for 4.7 kΩ.');
+    assert.equal(await text('missing'), 'Select Swap R2 for 470 Ω.');
     await page.click('#lesson-swap');
     await page.waitForFunction(() => document.querySelectorAll('#gutter output')[1]!.textContent!.startsWith('1.5'));
     await page.fill('#lesson-answer', '3');
