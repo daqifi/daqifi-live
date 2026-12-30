@@ -305,8 +305,8 @@ function renderState(): void {
   if (open) stopBackdrop?.();
   stopBackdrop = open ? null : stopBackdrop ?? runBackdrop($<HTMLCanvasElement>('backdrop'));
   $<HTMLButtonElement>('demo').disabled = $<HTMLButtonElement>('connect').disabled = busy;
-  $('connect').textContent = connecting ? 'Connecting…' : 'Connect a board';
-  $('again').textContent = connecting ? 'Connecting…' : 'Connect again';
+  setText($('connect'), connecting ? 'Connecting…' : 'Connect a board');
+  setText($('again'), connecting ? 'Connecting…' : 'Connect again');
   if (!open || !session) return;
 
   if (session.recording !== shown && session.recording) show(session.recording);
@@ -320,18 +320,18 @@ function renderState(): void {
   $('run').hidden = gone;
   $('again').hidden = !gone;
   $<HTMLButtonElement>('again').disabled = busy;
-  $('leave').textContent = simulated ? 'Leave demo' : gone ? 'Close' : 'Disconnect';
+  setText($('leave'), simulated ? 'Leave demo' : gone ? 'Close' : 'Disconnect');
 
   const running = phase === 'recording' || phase === 'stopping';
   const run = $<HTMLButtonElement>('run');
   run.classList.toggle('running', running);
-  run.querySelector('span')!.textContent = running ? 'Stop' : 'Start';
+  setText(run.querySelector('span')!, running ? 'Stop' : 'Start');
   run.disabled = busy || phase === 'closed' || (!running && (choice.analog | choice.digital) === 0);
 
   const locked = phase !== 'idle';
   $('scope').classList.toggle('choosing', choosing);
   $('inputs').setAttribute('aria-expanded', String(choosing));
-  $('inputs').textContent = choosing ? 'Show signals' : `Inputs (${countInputs(choice)})`;
+  setText($('inputs'), choosing ? 'Show signals' : `Inputs (${countInputs(choice)})`);
   $<HTMLFieldSetElement>('terminals').disabled = locked;
   for (const { id } of BANKS) {
     for (const [i, pin] of [...$(id).querySelectorAll<HTMLLabelElement>('.pin')].entries()) {
@@ -407,7 +407,10 @@ function renderFacts(): void {
   }
 }
 
-/** A screen reader repeats a text that is written again, also when it is the same. */
+/**
+ * A text that is written again has two effects, also when it is the same: a screen reader repeats it, and Safari loses
+ * a click on the button if that happens before the person lets go of it.
+ */
 function setText(target: Element, text: string): void {
   if (target.textContent !== text) target.textContent = text;
 }
