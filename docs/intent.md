@@ -10,6 +10,8 @@ A web page can remove both steps. The person opens an address, chooses the board
 Start with the analog inputs and digital lines of the Nyquist 1 over USB, in Chrome and Edge on a computer. Offer the demo in every current browser.
 Record in the memory of the page and save as CSV. Serve static files over HTTPS. Use no account, no server for data and no tracking of recordings. Count the visits to the public page, as the owner decided on 2026-12-28.
 
+Teach how to measure in three short lessons, which work without a board. A student has no account, and the answers stay in the page.
+
 Keep the page small. Use the DAQiFi app for WiFi, SD cards, outputs, calibration and firmware updates.
 
 The page reads digital lines and never drives them. Digital outputs need their own rules first, such as the level of a pin after the page closes.

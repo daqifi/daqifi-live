@@ -1,7 +1,14 @@
+import type { LessonId } from '../lessons/lessons.ts';
 import { SimulatedBoard } from '../sim/board.ts';
+import { lessonSignals } from '../sim/lesson-signals.ts';
 import { RECEIVE_BUFFER_BYTES } from './transport.ts';
 
-export type ToBoard = { type: 'open' } | { type: 'write'; data: Uint8Array } | { type: 'read'; bytes: number };
+/** What a lesson has on its breadboard: its circuit, and the resistor that the person can swap. */
+export interface Wiring {
+  lesson: LessonId;
+  ohms: number;
+}
+export type ToBoard = { type: 'open' } | { type: 'wire'; wiring: Wiring } | { type: 'write'; data: Uint8Array } | { type: 'read'; bytes: number };
 export type FromBoard = ArrayBuffer;
 
 /** What a USB serial driver hands over at a time, more or less. */
@@ -24,6 +31,9 @@ function deliver(): void {
 scope.onmessage = ({ data }: MessageEvent<ToBoard>): void => {
   if (data.type === 'open') {
     setInterval(deliver, 4);
+  } else if (data.type === 'wire') {
+    board.run(performance.now());
+    board.wiring = lessonSignals(data.wiring.lesson, data.wiring.ohms);
   } else if (data.type === 'read') {
     unread -= data.bytes;
   } else {

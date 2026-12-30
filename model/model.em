@@ -5,6 +5,7 @@ persona Experimenter
 
 context Board
 context Recording
+context Lesson
 
 storyline "Try it without a board" {
   slice "Start Demo" {
@@ -254,5 +255,45 @@ storyline "Stop when memory is full" after "Record a signal" {
   slice "Recording Summary after a full recording" {
     view Recording Summary again from "Recording Stopped"
     ui Recording Review @Experimenter
+  }
+}
+
+storyline "Learn with a lesson" after "Record a signal" {
+  slice "Start Lesson" {
+    ui Lesson List @Visitor
+    command Start Lesson note "slices/start-lesson.md" {
+      lesson
+      "own board"
+    }
+    event Lesson Started @Lesson {
+      lesson
+      "own board"
+      "analog inputs" assigned
+    }
+  }
+
+  slice "Show Lesson Step" {
+    view Lesson Step from "Lesson Started" note "slices/show-lesson-step.md" {
+      lesson
+      "what is missing"? derived
+      "scatter of averages"? derived
+    }
+    ui Lesson Panel @Visitor
+  }
+
+  slice "Answer Step" {
+    ui Lesson Panel @Visitor
+    command Answer Step note "slices/answer-step.md" {
+      answer
+    }
+    event Step Answered @Lesson {
+      answer
+      verdict assigned
+    }
+  }
+
+  slice "Lesson Step after an answer" {
+    view Lesson Step again from "Step Answered"
+    ui Lesson Panel @Visitor
   }
 }

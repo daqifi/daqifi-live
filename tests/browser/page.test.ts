@@ -110,6 +110,70 @@ test('the page', { concurrency }, async (suite) => {
   const t = {
     test: (name: string, run: (t: TestContext) => Promise<void>, skip: string | false = false) => suite.test(name, { timeout: 90_000, skip }, run),
   };
+  void t.test('INV-087, INV-088, INV-091, INV-093, INV-095, INV-096: a student takes a lesson without a board', async (t) => {
+    const page = await open(t, { init: 'delete Navigator.prototype.serial;', query: '?lesson=divider' });
+    const requests: string[] = [];
+    page.on('request', (request) => request.url().startsWith('blob:') || requests.push(request.url()));
+    assert.deepEqual(await dialog(page), { title: 'Voltage divider', answers: ['Close', 'Use the simulated board'] });
+    await answer(page, 'Use the simulated board');
+    const text = (id: string): Promise<string> => page.locator(`#lesson-${id}`).innerText();
+    await page.waitForSelector('#lesson:visible');
+    await highestRate(page, /Hz/);
+    assert.deepEqual([await checked(page, 'analog'), await checked(page, 'digital')], [2, 0]);
+    assert.equal(await text('missing'), 'Select Start.');
+    assert.equal((await facts(page)).Samples, undefined);
+
+    await page.click('#run');
+    await page.fill('#lesson-answer', '4');
+    await page.keyboard.press('Enter');
+    assert.match(await text('feedback'), /^Not yet\. Read the number/);
+    await page.fill('#lesson-answer', '2.46');
+    await page.keyboard.press('Enter');
+    assert.match(await text('feedback'), /^Right\. This recording gives 2\.4\d? V\./);
+
+    await page.click('#lesson-next');
+    await page.click('#lesson-next'); // without an answer
+    assert.equal(await text('count'), 'Step 3 of 4');
+    assert.equal(await text('missing'), 'Select Swap R2 for 470 Ω.');
+    await page.click('#lesson-swap');
+    await page.waitForFunction(() => document.querySelectorAll('#gutter output')[1]!.textContent!.startsWith('1.5'));
+    await page.fill('#lesson-answer', '3');
+    await page.click('#lesson-check');
+    await page.click('#lesson-show');
+    assert.match(await text('feedback'), /^The answer is 1\.5\d V\./);
+
+    await page.click('#lesson-close');
+    assert.equal(await page.locator('#lesson').isVisible(), false);
+    assert.equal(await page.locator('#run').innerText(), 'Stop'); // the recording goes on
+    assert.deepEqual(requests, []);
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+  void t.test('INV-087, INV-089, INV-090: a lesson with a real board starts with the circuit to build', async (t) => {
+    const page = await openWithBoard(t);
+    await page.click('#lessons button:text-is("Noise")');
+    assert.deepEqual((await dialog(page)).answers, ['Close', 'Use my own board', 'Use the simulated board']);
+    await answer(page, 'Use my own board');
+    await page.waitForSelector('#lesson:visible');
+    assert.match(await page.locator('#lesson-setup').innerText(), /^You need an AA battery/);
+    assert.equal(await page.locator('#simulated').isVisible(), false);
+    assert.equal(await page.locator('#board-name').innerText(), 'Nyquist 1');
+    await page.click('#leave');
+    await page.waitForSelector('#lessons:visible');
+    assert.equal(await page.locator('#lesson').isVisible(), false);
+  });
+  void t.test('INV-091: a lesson fits on a phone', async (t) => {
+    for (const viewport of [{ width: 360, height: 640 }, { width: 640, height: 300 }]) {
+      const page = await open(t, { viewport, query: '?lesson=noise', touch: true });
+      await answer(page, 'Use the simulated board');
+      await page.waitForSelector('#lesson:visible');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways');
+      await page.click('#run');
+      await page.waitForSelector('#lesson-answer:enabled', { timeout: 20_000 });
+      await page.fill('#lesson-answer', '0.68');
+      await page.click('#lesson-check');
+      await page.waitForFunction(() => document.querySelector('#lesson-feedback')!.textContent!.startsWith('Right'));
+    }
+  });
   void t.test('INV-001, INV-002, INV-003, INV-004, INV-040, INV-041: the demo needs no board, no Web Serial and no network', async (t) => {
     const page = await open(t, { init: 'delete Navigator.prototype.serial;' });
     const requests: string[] = [];

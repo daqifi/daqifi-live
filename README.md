@@ -17,6 +17,10 @@ npm start
 Open `http://localhost:4173/` and select **Start the demo**. The simulated board has 16 analog inputs and 16 digital lines.
 A recording stops when it has filled 256 MB. To see that in a few seconds, open `http://localhost:4173/?memoryMB=0.1`.
 
+## Take a lesson
+
+The start page has three lessons, about the sample rate, a voltage divider and noise. Each one works with the simulated board. [Lessons for a class](docs/lessons.md) has the address of each lesson and the parts for a real board.
+
 ## Connect a board
 
 Use Chrome or Edge on a computer. Plug a Nyquist 1 into USB, open the same address and select **Connect a board**.

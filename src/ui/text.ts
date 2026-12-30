@@ -137,6 +137,8 @@ export interface Question {
   link?: { text: string; href: string };
   /** The first one changes nothing. Escape means the same. */
   answers: [string, ...string[]];
+  /** The answer that most people want, if it is not the first one. */
+  usual?: number;
 }
 
 export const ADDRESS = 'https://live.daqifi.com';
