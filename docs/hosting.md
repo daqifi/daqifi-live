@@ -81,6 +81,12 @@ Do steps 2 to 6. A page that is already open keeps its version until the visitor
 
 Do this by hand at first. A release from GitHub needs a Cloudflare token in this repository. Add it when releases are frequent, with an approval by a person before each one.
 
+## A visit each day
+
+[A workflow](../.github/workflows/visit.yml) opens the public page in Chrome once a day and runs the demo. It fails when the page does not answer, when it has a script that we did not build, or when the demo gives no samples. It tries three times in five minutes first. GitHub then sends a mail to the person who last changed its schedule. The visit is not in the count of the visitors.
+
+It can only see the page. A board and a cable are not part of it. GitHub stops the schedule when nothing changed in this repository for 60 days, and sends a mail then too. Run it by hand with `npm run visit-page`.
+
 ## If a release is bad
 
 Run `npx wrangler@4 rollback`. Check out the older commit, run `npm ci` and `npm run build`, and do step 5. The check compares with the build on your computer. To take the page off the internet, remove the custom domain in the dashboard.

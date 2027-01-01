@@ -18,6 +18,7 @@
     "prove-csv": "CSV_MINUTES=18 node --test tests/csv.test.ts",
     "try-board": "node bench/try-board.ts",
     "check-host": "node bench/check-host.mjs",
+    "visit-page": "node bench/visit-page.mjs",
     "measure": "node build.mjs && node bench/measure.mjs"
   },
   "devDependencies": {
