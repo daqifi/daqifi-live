@@ -21,7 +21,7 @@
     "measure": "node build.mjs && node bench/measure.mjs"
   },
   "devDependencies": {
-    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@fontsource/ibm-plex-sans": "^6.0.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
