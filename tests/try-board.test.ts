@@ -17,6 +17,8 @@ async function tryBoard(state: BoardState | SimulatedBoard, args: string[] = [],
     received.push(text);
     if (!lose?.test(text)) board.receive(chunk);
   });
+  // The board still writes for a moment after the unplug.
+  port.stdin.on('error', () => {});
   let unplugAt = Infinity;
   const pump = setInterval(() => {
     if (board.streaming && unplugAt === Infinity) unplugAt = performance.now() + unplugAfterMs;
