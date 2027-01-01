@@ -64,6 +64,35 @@ test('the result does not depend on where the reads are cut', () => {
   }
 });
 
+test('INV-025: the end of a line between two messages is not damage', () => {
+  const newLine = text('\r\n');
+  for (const size of [1, 4096]) {
+    const { rows, statuses, damaged } = collect(split(join(statusReply, newLine, stream, newLine, stream), () => size));
+    assert.deepEqual([statuses.length, rows.length, damaged], [1, 4000, 0]);
+  }
+});
+
+test('INV-025: a new start forgets the message that was still open', () => {
+  let samples = 0;
+  let damaged = 0;
+  const decoder = new FrameDecoder({
+    sample: () => ++samples > 0, damaged: () => damaged++, status: () => assert.fail('a stream has no status'),
+  });
+  for (const open of [stream.slice(0, 20), join(stream.slice(0, 20), stream.slice(40, 50))]) {
+    decoder.push(open);
+    samples = damaged = 0;
+    decoder.reset('samples');
+    decoder.push(stream);
+    assert.deepEqual([samples, damaged], [2000, 0]);
+  }
+  // Damage at the very start counts as well, although the recording before it ended with some.
+  decoder.push(Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0xff, 0xff));
+  damaged = 0;
+  decoder.reset('samples');
+  decoder.push(stream.slice(5));
+  assert.equal(damaged, 1);
+});
+
 test('a missing input comes with a mask, and digital data with its bits', () => {
   const { rows } = collect(split(masked, () => 11));
   assert.equal(rows.length, 300);
@@ -109,6 +138,15 @@ test('INV-028: volts follow the range and the calibration that the board reports
   const [status] = collect([statusReply]).statuses;
   const { gain, offset } = voltsPerCode(status, 3);
   assert.ok(Math.abs(2048 * gain + offset - (2.5 * 1.003 - 0.006)) < 1e-6);
+});
+
+test('INV-028: every number of the board counts for the volts of an input', () => {
+  const body = new Writer().uint32(16, 42_000_000).uint32(17, 2).uint32(27, 65_536)
+    .floats(25, [5, 10]).floats(29, [1, 0.5]).floats(31, [1, 1.25]).floats(32, [0, -0.25])
+    .text(55, 'bench-host').text(66, 'Nq3').text(67, '2.0').take();
+  const [status] = collect([new Writer().varint(body.length).raw(body).take()]).statuses;
+  assert.deepEqual(voltsPerCode(status, 1), { gain: (10 / 65_536) * 1.25 * 0.5, offset: -0.25 });
+  assert.deepEqual([status.hostName, status.partNumber, status.hardware], ['bench-host', 'Nq3', '2.0']);
 });
 
 test('echoed text and prompts before the first frame are stepped over', () => {

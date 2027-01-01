@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { suggestedName } from '../src/data/csv.ts';
-import { SampleStore } from '../src/data/store.ts';
+import { MISSING, SampleStore } from '../src/data/store.ts';
 import type { Sample } from '../src/protocol/frames.ts';
 import { FrameDecoder } from '../src/protocol/frames.ts';
 import { Writer } from '../src/protocol/wire.ts';
@@ -255,6 +255,36 @@ test('INV-025: bytes that look like a sample with a wrong time never move the re
   assert.ok(kept / 2000 > 297, `${kept / 2000}`);
 });
 
+test('INV-025: wrong stamps now and then are each refused, and nine in a row are not taken for noise', () => {
+  const clock = new SampleClock(HZ, 1000);
+  const add = (ticks: number, now: number): number | null => (clock.accepts(ticks >>> 0, now) ? clock.next(ticks >>> 0, now) : null);
+  for (let n = 0; n < 500; n++) {
+    assert.equal(add(1 + n * PERIOD, n), n / 1000);
+    // No two of them lie on one raster, and the first one is from before the start.
+    if (n % 20 === 0) assert.equal(add(1 + n * PERIOD - 7000 * (n + 1) - n * n, n), null, `behind sample ${n}`);
+  }
+  assert.equal(clock.missing, 0);
+  const strange = Array.from({ length: 9 }, (_, i) => add(500 * PERIOD + 11_003 * (i + 1) + 997 * i * i, 500 + i));
+  assert.deepEqual(strange.map((seconds) => seconds === null), [...Array.from({ length: 8 }, () => true), false], 'the recording goes on');
+});
+
+test('INV-023, INV-056: the late stamps of older firmware change neither the rate nor the count', () => {
+  // 4,921 Hz is 4,920.3 Hz on the board. Each stamp is up to 20 microseconds late.
+  const [period, noise] = [8536, new Noise(9)];
+  const clock = new SampleClock(HZ, 4921, false);
+  let [taken, seconds] = [0, 0];
+  for (let n = 0; n < 50_000; n++) {
+    if (n % 5000 > 4990) continue; // nine lost samples, ten times
+    const ticks = (4_000_000_000 + n * period + Math.floor(Math.abs(noise.next()) * 840)) >>> 0;
+    assert.ok(clock.accepts(ticks, n / 4.9203), String(n));
+    seconds = clock.next(ticks, n / 4.9203);
+    taken = n;
+  }
+  assert.equal(clock.missing, 81, 'the last nine have no sample behind them');
+  assert.ok(Math.abs(seconds - (taken * period) / HZ) < 20e-6, `${seconds} s`);
+  assert.ok(Math.abs(clock.rate! / (HZ / period) - 1) < 1e-4, `${clock.rate} Hz`);
+});
+
 test('INV-025, INV-056: a wrong stamp in one of the first samples costs a few samples, and moves neither the time nor the rate', () => {
   // The bytes behind a sample that is refused are looked at one by one, and some of them read as a sample at tick 0.
   // So the sweep goes through the decoder. The far ones made a wrong number of wraps of the counter fit.
@@ -291,6 +321,16 @@ test('INV-048, INV-058, INV-027: at the memory limit the recording ends and keep
   assert.equal(recording.nothingLost, true);
   recording.addDamage();
   assert.equal(recording.damaged, 0, 'damage after the end is no part of the recording');
+});
+
+test('INV-048: the limit counts the memory that the samples really take', () => {
+  const sizeOf = (value: unknown): number => (ArrayBuffer.isView(value) ? value.byteLength
+    : typeof value === 'object' && value !== null ? Object.values(value).reduce((sum: number, part) => sum + sizeOf(part), 0) : 0);
+  for (const [channels, lines] of [[16, 0xffff], [1, 0], [0, 1]]) {
+    const store = new SampleStore(channels, lines, 1e9);
+    for (let n = 0; n < 5000; n++) store.append(n / 1000, new Int32Array(channels), lines);
+    assert.equal(store.bytes, sizeOf(store), `${channels} analog inputs, lines ${lines}`);
+  }
 });
 
 test('INV-032: nothing was lost only when no count says otherwise', () => {
@@ -339,6 +379,61 @@ test('INV-029, INV-065: a peak and a pulse stay on their side of a gap, and at t
   assert.deepEqual(slots(0), { peaks: [50], pulses: [50] });
   assert.deepEqual(slots(1.02), { peaks: [33], pulses: [33] });
   assert.deepEqual(slots(2.999), { peaks: [0], pulses: [0] });
+});
+
+test('INV-029, INV-030, INV-065: with several inputs, the summary agrees with the samples themselves, at every zoom', () => {
+  const [channels, lines, noLevels] = [3, 0b11, 1 << 16];
+  const store = new SampleStore(channels, lines, 1e7);
+  const samples: { time: number; codes: number[]; levels: number | null }[] = [];
+  let seed = 1;
+  const random = (below: number): number => (seed = (seed * 48_271) % 2_147_483_647) % below;
+  for (let n = 0; n < 9000; n++) {
+    // Lost samples: now and then some, and always the one between two blocks of memory.
+    const lost = samples.length === 4096 ? 5 : random(700) === 0 ? 1 + random(60) : 0;
+    const time = (samples.at(-1)?.time ?? -0.001) + 0.001 * (1 + lost);
+    // Each input has its own range, and now and then no value for a while. So do the lines.
+    const codes = Array.from({ length: channels }, (_, c) => (Math.floor(n / 37) % 11 === c + 2 ? MISSING : 1000 * c + random(900)));
+    const levels = Math.floor(n / 50) % 9 === 4 ? null : random(40) === 0 ? random(4) : 0b01;
+    samples.push({ time, codes, levels });
+    store.append(time, Int32Array.from(codes), levels, lost > 0);
+  }
+  const without = ({ codes, levels }: (typeof samples)[number]): number =>
+    codes.reduce((mask, code, c) => (code === MISSING ? mask | (1 << c) : mask), levels === null ? noLevels : 0);
+
+  // The arrays still have the result of the last window, as in the page.
+  const [min, max] = [new Int16Array(channels * 100), new Int16Array(channels * 100)];
+  const [digital, marks] = [{ lows: new Uint16Array(100), highs: new Uint16Array(100) }, new Uint32Array(100)];
+  for (const width of [0.0004, 0.003, 0.02, 0.04, 0.3, 0.7]) {
+    for (const from of [-width * 30.5, 0, 1.2345, 4.05, 6.789]) {
+      store.envelope(from, width, 100, min, max, digital);
+      store.gaps(from, width, 100, 0.0015, marks);
+      const gaps = new Uint32Array(100);
+      for (const [i, sample] of samples.entries()) {
+        const column = Math.floor((sample.time - from) / width);
+        if (i === 0 || column < 0 || column >= 100) continue;
+        gaps[column] |= sample.time - samples[i - 1].time > 0.0015 ? 2 * noLevels - 1 : without(samples[i - 1]) & ~without(sample);
+      }
+      const where = `${width} s for each slot from ${from}`;
+      assert.deepEqual(marks, gaps, where);
+      for (let column = 0; column < 100; column++) {
+        // A group of samples goes into the slot where it starts, and lasts half a slot at most.
+        const start = from + column * width;
+        const surely = samples.filter(({ time }) => time >= start + width * 0.501 && time < start + width * 0.999);
+        const possibly = samples.filter(({ time }) => time >= start - 1e-9 && time < start + width * 1.501);
+        for (let c = 0; c < channels; c++) {
+          const codesOf = (some: typeof samples): number[] => some.map(({ codes }) => codes[c]).filter((code) => code !== MISSING);
+          const [low, high, inside, around] = [min[c * 100 + column], max[c * 100 + column], codesOf(surely), codesOf(possibly)];
+          assert.ok(low <= Math.min(32767, ...inside) && high >= Math.max(-32768, ...inside), `input ${c}, slot ${column}: a value is not there, ${where}`);
+          assert.ok(low >= Math.min(32767, ...around) && high <= Math.max(-32768, ...around), `input ${c}, slot ${column}: a value too many, ${where}`);
+        }
+        const levelsOf = (some: typeof samples): [number, number] => some.reduce<[number, number]>(([highs, lows], { levels }) =>
+          (levels === null ? [highs, lows] : [highs | levels, lows | (~levels & lines)]), [0, 0]);
+        const [[highs, lows], [maybeHigh, maybeLow]] = [levelsOf(surely), levelsOf(possibly)];
+        assert.ok((highs & ~digital.highs[column]) === 0 && (lows & ~digital.lows[column]) === 0, `slot ${column}: a level is not there, ${where}`);
+        assert.ok((digital.highs[column] & ~maybeHigh) === 0 && (digital.lows[column] & ~maybeLow) === 0, `slot ${column}: a level too many, ${where}`);
+      }
+    }
+  }
 });
 
 test('the reading line takes the nearest sample, also between two blocks of memory', () => {
