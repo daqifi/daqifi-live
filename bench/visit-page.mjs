@@ -15,7 +15,7 @@ async function visit() {
   const html = await response.text();
   const policy = response.headers.get('content-security-policy') ?? '';
   if (!policy.includes("default-src 'none'")) wrong.push('The policy of the page is gone.');
-  const scripts = [...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)].map(([, text]) => text);
+  const scripts = [...html.matchAll(/<script\b[^>]*>([^]*?)<\/script[^>]*>/gi)].map(([, text]) => text);
   // The policy has the hash of our script. So a page that somebody changed on its way, or a script that the host added, shows.
   const ours = scripts.filter((text) => policy.includes(`'sha256-${createHash('sha256').update(text).digest('base64')}'`));
   if (ours.length !== 1 || scripts.length !== 1) wrong.push(`The page has ${scripts.length} scripts, and the policy allows ${ours.length} of them.`);
