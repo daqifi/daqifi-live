@@ -47,12 +47,29 @@ async function download(recording: Recording, name: string): Promise<void> {
   for (const part of csvParts(recording)) {
     parts.push(new Blob([encoder.encode(part)]));
     if (performance.now() - from < 12) continue;
-    await new Promise((resolve) => setTimeout(resolve)); // let the page draw
+    await nextTask(); // let the page draw
     from = performance.now();
   }
+  const file = new Blob(parts, { type: 'text/csv' });
+  // A browser that has no more space for blobs says so only when somebody reads one. The download would then fail later.
+  await file.slice(-1).arrayBuffer().catch(() => {
+    throw new SaveError('The browser has no space for a file of this size. The recording is not saved, and it is still here.');
+  });
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob(parts, { type: 'text/csv' }));
+  link.href = URL.createObjectURL(file);
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** Waits for the next task. In a tab behind another one, a timer would take a second, and after some minutes a whole minute. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
 }

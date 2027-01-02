@@ -567,6 +567,49 @@ test('the page', { concurrency }, async (suite) => {
     assert.equal((await page.evaluate<string>('written')).trimEnd().split('\r\n').length - 1, await samples(page));
   });
 
+  void t.test('INV-041: a download that the browser has no space for did not start', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 500);
+    await stop(page);
+    const downloads: string[] = [];
+    page.on('download', (download) => downloads.push(download.suggestedFilename()));
+    // Chrome makes a blob that is too large, and refuses only to read it.
+    await page.evaluate(() => {
+      const { arrayBuffer } = Blob.prototype;
+      Blob.prototype.arrayBuffer = () => {
+        Blob.prototype.arrayBuffer = arrayBuffer;
+        return Promise.reject(new DOMException('no space', 'NotReadableError'));
+      };
+    });
+    await page.click('#save');
+    await page.waitForSelector('#toast:visible');
+    assert.match(await page.locator('#toast').innerText(), /no space.*not saved, and it is still here/);
+    assert.equal((await facts(page)).Saved, 'No');
+    assert.deepEqual(downloads, []);
+
+    const download = page.waitForEvent('download');
+    await page.click('#save');
+    await download;
+    await page.waitForSelector('#save:enabled');
+    assert.equal((await facts(page)).Saved, 'Download started');
+  });
+
+  void t.test('INV-039: a tab behind another one saves as fast as the tab in front', async (t) => {
+    const page = await openDemo(t);
+    await recorded(page, 6000);
+    await stop(page);
+    // No test can hide a tab. A browser lets the timers of a hidden one wait for up to a minute.
+    await page.evaluate(() => {
+      const start = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms = 0) => start(run, Math.max(ms, 60_000))) as typeof setTimeout;
+      let now = performance.now();
+      performance.now = () => (now += 20); // the file takes long enough for a pause after each part
+    });
+    const download = page.waitForEvent('download', { timeout: 10_000 });
+    await page.click('#save');
+    await download;
+  });
+
   void t.test('the person leaves the demo and starts it again', async (t) => {
     const page = await openDemo(t);
     await recorded(page, 300);

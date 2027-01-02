@@ -188,6 +188,19 @@ On 2026-12-24, a test made samples, sent them as bytes through the decoder, and 
 
 The samples were made by the test. This says nothing about the accuracy of a board.
 
+On 2027-01-01, the code that saves ran in Chrome on Linux with samples made by a script.
+
+| Recording | Result |
+| --- | --- |
+| 1 input at 1,000 Hz until 256 MB were full | 25,989,120 samples in 7 hours and 13 minutes. The file had 535 MB and took 11 seconds. |
+| 16 inputs and 16 lines at 4,921 Hz until 256 MB were full | 5,640,192 samples. The file had 880 MB and took 14 seconds. The page never stood still for more than 67 ms. |
+| The browser allows less space than the file needs | The page says that the disk is full, and keeps the recording. |
+
+Firefox and Safari have no dialog for the file, so the page starts a download there. Chrome without the dialog stood in for them:
+
+- A file of 439 MB arrived. In this Chrome, which kept the whole file in memory, one of 660 MB did not. The page now says so and keeps the recording. Before, it said that the download started.
+- In a tab behind another one, a file of 262,144 samples took 57 seconds. It takes 1 second now.
+
 ## The proof of concept
 
 A proof of concept ran on 2026-12-23. It is evidence for the [slice specifications](../model/slices/). The demo reuses parts of its code.
